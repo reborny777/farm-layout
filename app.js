@@ -5,18 +5,19 @@ const GROUPS = {light:'ไฟ', seat:'ที่นั่ง', plant:'ดอก�
 const NEED = {board:1, v_news:1, mailbox:1, crate:1, bench:1, pk_bench:1, sign_build:1, sign_barn:1} // people walk up to these: the ground before them stays free
 const BUTTON = {board:1, v_news:1, v_tosell:1, mailbox:1, crate:1, sign_build:1, sign_barn:1, v_tobeach:1, v_tobarn:1, v_totown:1, b_sign:1}
 const cv = $('c'), cx = cv.getContext('2d'), pics = {}
-const S = {map:'town', plan:'now', things:[], undo:[], redo:[], sel:null, all:new Set(), multi:false, tip:'', zones:false, night:false, screen:false, group:'light', cam:{x:700, y:600, z:1}}
+const S = {map:'town', plan:'now', things:[], undo:[], redo:[], pen:null, tool:false, ink:{type:2, wide:5, shape:'line'}, hover:null, sel:null, all:new Set(), multi:false, tip:'', zones:false, night:false, screen:false, group:'light', cam:{x:700, y:600, z:1}}
 let W = 0, H = 0, dpr = 1, drag = null, dirty = true, shapes, atlas, problems = new Map(), shut = [], db = null, dbState = 'wait'
 const map = () => F.maps[S.map], key = () => S.map + '-' + S.plan
 
 // ---------- arrangements
+const born = i => ({b: 2, c: 3})[i[0]] || 1 // since which version of the page a thing can be moved
 const start = (m, plan) => {
   const p = PLANS.find(q => q.id === plan), list = p && p[m]
   const now = F.maps[m].things.map(([i, k, x, y, f]) => ({i, k, x, y, f}))
   if (!list) return now
   // arrangements made before houses could be moved do not name them: these stand where they stand today
-  const late = p.v === 2 ? [] : now.filter(t => t.i[0] === 'b')
-  const left = F.maps[m].things.filter(t => p.v === 2 || t[0][0] !== 'b').map(t => ({i:t[0], k:t[1], x:t[2], y:t[3], used:false})), got = []
+  const late = now.filter(t => born(t.i) > (p.v || 1))
+  const left = F.maps[m].things.filter(t => born(t[0]) <= (p.v || 1)).map(t => ({i:t[0], k:t[1], x:t[2], y:t[3], used:false})), got = []
   // what is in the game already keeps its number: first what has not moved, then the nearest of its kind
   for (const far of [0, Infinity]) list.forEach(([k, x, y], n) => {
     if (got[n]) return; let best = null, d = far + .1
@@ -26,7 +27,8 @@ const start = (m, plan) => {
   const out = list.map(([k, x, y, f, why], n) => ({i: got[n] || plan + n, k, x, y, f: f ? 1 : 0, ...(why ? {why} : {})}))
   return out.concat(late)
 }
-const full = (v, m) => v.v === 2 ? v.things : v.things.concat(start(m, 'now').filter(t => t.i[0] === 'b' && !v.things.some(q => q.i === t.i)))
+const full = (v, m) => v.things.concat(start(m, 'now').filter(t => born(t.i) > (v.v || 1) && !v.things.some(q => q.i === t.i)))
+const startPen = (m, plan) => { const p = PLANS.find(q => q.id === plan); return p && p.pens && p.pens[m] ? openPen(m, p.pens[m]) : noPen(m) }
 const copy = l => l.map(t => ({...t}))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -46,16 +48,25 @@ const together = (a, b) => { const p = far(a), q = far(b); return p && q && p[0]
 // the ground in squares of 8: 0 free, 1 closed, 2 water; bridges, piers and tide pools lay their own squares over it
 function cells(skip) {
   const m = map(), w = m.w / 8, g = new Uint8Array(w * m.h / 8); m.grid.forEach((q, y) => { for (let x = 0; x < w; x++) g[y * w + x] = q.charCodeAt(x) - 48 })
-  for (const t of S.things) { const l = KINDS[t.k].lay; if (!l || skip && skip.has(t.i)) continue
+  for (const t of [...S.things].sort((a, b) => (KINDS[a.k].z || 0) - (KINDS[b.k].z || 0))) { const l = KINDS[t.k].lay; if (!l || skip && skip.has(t.i)) continue
     const x0 = Math.round((t.x + l[0]) / 8), y0 = Math.round((t.y + l[1]) / 8); l[2].forEach((q, y) => { for (let x = 0; x < q.length; x++) if (q[x] !== '.' && x0 + x >= 0 && x0 + x < w && y0 + y >= 0 && y0 + y < m.h / 8) g[(y0 + y) * w + x0 + x] = q.charCodeAt(x) - 48 }) }
   return g
 }
 function wrong(t, g) {
   const m = map(), k = KINDS[t.k]; if (t.k.startsWith('vil_')) return null
+  if (t.k === 'dock') { // its head on the bank, its end in the water
+    if (!moved(t) && !S.things.some(q => q.k === 'pond' && moved(q))) return null
+    const l = cells(new Set([t.i])), at = (dx, dy) => l[Math.floor((t.y + dy) / 8) * (m.w / 8) + Math.floor((t.x + dx) / 8)]
+    return at(0, -180) === 2 || at(0, -180) === 1 ? 'หัวท่าน้ำต้องแตะฝั่ง' : at(-28, -40) !== 2 || at(28, -40) !== 2 || at(0, -12) !== 2 ? 'ปลายท่าน้ำต้องอยู่ในน้ำทั้งหมด' : null
+  }
+  if (k.wet) { if (!moved(t)) return null; const l = k.lay, w = m.w / 8, x0 = Math.round((t.x + l[0]) / 8), y0 = Math.round((t.y + l[1]) / 8)
+    for (let y = 0; y < l[2].length; y++) for (let x = 0; x < l[2][y].length; x++) if (l[2][y][x] !== '.') { const X = x0 + x, Y = y0 + y; if (X < 0 || Y < 0 || X >= w || Y >= m.h / 8 || m.grid[Y][X] === '1') return 'ตรงนี้เป็นหน้าผาหรือแนวต้นไม้' }
+    for (const b of parts(t)) { for (const z of m.zones) if (hit(b, z)) return z[4]; for (const o of S.things) if (o !== t && KINDS[o.k].free && !together(o, t)) for (const z of free(o)) if (hit(b, z)) return z[4] } }
   const mine = parts(t), still = first(t.i) && !moved(t)
   if (!still) {
     if (t.x < 0 || t.x > m.w || t.y < 0 || t.y > m.h) return 'อยู่นอกแผนที่'
     if (k.any || k.rail) return null
+    if (!k.wet) {
     g = g || cells(); const w = m.w / 8
     for (const b of mine) {
       if (b[0] < 0 || b[2] > m.w || b[1] < 0 || b[3] > m.h) return 'อยู่นอกแผนที่'
@@ -63,13 +74,13 @@ function wrong(t, g) {
       for (const z of m.zones) if (hit(b, z)) return z[4]
       for (const o of S.things) if (o !== t && KINDS[o.k].free && !together(o, t)) for (const z of free(o)) if (hit(b, z)) return z[4]
       if (firm(t) && !k.big) for (const [x0, y0, x1, y1, of] of m.ways || []) {
-        if (of && gone(of)) continue
+        if (of && gone(of) || wayGone(x0, y0, x1, y1)) continue
         const r = [Math.min(x0, x1) - 9, Math.min(y0, y1) - 6, Math.max(x0, x1) + 9, Math.max(y0, y1) + 6]; if (!hit(b, r)) continue
         const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4))
         for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; if (x > b[0] - 9 && x < b[2] + 9 && y > b[1] - 6 && y < b[3] + 6) return 'ทางเดินของชาวบ้าน' }
       }
       for (const s of m.solids) if (hit(b, s)) return 'ชนของที่ขยับไม่ได้'
-    }
+    } }
   }
   if (!firm(t)) return null
   const fence = q => q.k.startsWith('fence_'), door = free(t), front = q => [q.x - 14, q.y, q.x + 14, q.y + 16]
@@ -88,7 +99,7 @@ const gone = k => { const t = S.things.find(q => q.k === k); return !t || moved(
 function reach(things) {
   const m = map(), w = m.w / 8, h = m.h / 8, no = cells().map(v => v === 1 || v === 2 ? 1 : 0)
   const put = ([a, b, c, d]) => { for (let y = Math.max(0, Math.ceil((b - 6) / 8)); y * 8 + 4 < d + 8 && y < h; y++) for (let x = Math.max(0, Math.floor((a - 8) / 8)); x < w && x * 8 + 4 < c + 8; x++) if (x * 8 + 4 > a - 8 && y * 8 + 4 > b - 4) no[y * w + x] = 1 }
-  m.solids.forEach(put); for (const t of things) if (firm(t)) parts(t).forEach(put)
+  m.solids.forEach(put); for (const t of things) if (firm(t) && !KINDS[t.k].wet) parts(t).forEach(put)
   const near = ([x, y]) => { let best = -1, far = 900; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const a = Math.floor(x / 8) + i, b = Math.floor(y / 8) + j, d = i * i + j * j; if (a >= 0 && b >= 0 && a < w && b < h && !no[b * w + a] && d < far) { far = d; best = b * w + a } } return best }
   const s = near(m.start), seen = new Uint8Array(w * h), q = [s]; if (s >= 0) seen[s] = 1
   while (q.length) { const c = q.pop(), x = c % w; for (const n of [x ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w]) if (n >= 0 && n < w * h && !no[n] && !seen[n]) { seen[n] = 1; q.push(n) } }
@@ -125,37 +136,86 @@ function foot(g, k, x, y, f) { // the dark line where a thing touches the ground
     if (w < 66 || k.startsWith('land/')) { const v = w * 1.3 + 18, m = y + q[2] - Math.min(6, Math.max(1, w * .12)); g.drawImage(FOOT, x + (a + b) / 2 - v / 2, m - v * .2, v, v * .4) }
     else { const X = x + a - 7, Y = y + q[2] - 10, n = 8.5; g.drawImage(FOOT, 0, 0, 64, 128, X, Y, n, 17); g.drawImage(FOOT, 63, 0, 2, 128, X + n, Y, w + 14 - 2 * n, 17); g.drawImage(FOOT, 64, 0, 64, 128, X + w + 14 - n, Y, n, 17) } }
 }
-// a new way from a door that has moved to the nearest way there is. Only a sketch: the real ground is painted when it goes into the game
-const onRoad = (x, y) => { let best = [1e9, 0, 0]; for (const [a, b, c, d, r] of map().roads || []) { const u = c - a, v = d - b, k = Math.min(1, Math.max(0, ((x - a) * u + (y - b) * v) / (u * u + v * v || 1))), X = a + u * k, Y = b + v * k, l = Math.hypot(x - X, y - Y) - r; if (l < best[0]) best = [l, X, Y] } return best }
-function newWays() {
-  const out = []; for (const t of S.things) { const k = KINDS[t.k]; if (!k.door || !(map().roads || []).length || !moved(t)) continue
-    for (const [dx, dy, vx, vy, r] of k.door) { const D = [t.x + dx, t.y + dy]; if (onRoad(...D)[0] < 0) continue
-      const A = [D[0] + vx * (r + 6), D[1] + vy * (r + 6)], [l, X, Y] = onRoad(...A), l0 = [D, A], b = box(t)
-      if (l > 0) { if (vy) { if (Y < t.y && X > b[0] - r && X < b[2] + r) { const e = X < t.x ? b[0] - r - 8 : b[2] + r + 8; l0.push([e, A[1]], [e, Y]) } else l0.push([X, A[1]]) } else l0.push([A[0], Y]) } l0.push([X, Y]); out.push([l0, r]) } }
-  return out
+// ---------- the ways, in squares of 8: 0 grass, 1 stone path, 2 earth, 3 stone square
+const none = {}, bases = {}
+const noPen = m => none[m] = none[m] || new Uint8Array(F.maps[m].w / 8 * F.maps[m].h / 8)
+const base = () => bases[S.map] = bases[S.map] || Uint8Array.from(map().ways0.join(''), c => c.charCodeAt(0) - 48)
+const packPen = p => { if (!p) return ''; let o = '', i = 0; while (i < p.length) { let j = i; while (j < p.length && p[j] === p[i]) j++; if (j < p.length || p[i]) o += (o ? '.' : '') + p[i] + (j - i).toString(36); i = j } return o }
+const openPen = (m, t) => { const p = new Uint8Array(noPen(m).length); let i = 0; if (typeof t === 'string' && t) for (const q of t.split('.')) { const n = parseInt(q.slice(1), 36), v = +q[0]; if (!(n > 0) || !(v <= 5)) break; p.fill(v, i, i + n); i += n } return p }
+// the page lays its own way from a door that has moved to the nearest way there is; what is drawn by hand always wins
+let laid = {}
+function ground() {
+  const m = map(), w = m.w / 8, h = m.h / 8, doors = S.things.filter(t => KINDS[t.k].door && moved(t)), id = S.map + doors.map(t => [t.k, t.x, t.y]).join('|') + Object.keys(m.doors).filter(gone)
+  if (laid.id === id && laid.pen === S.pen) return laid
+  const b = base(), e = Uint8Array.from(b), pen = S.pen || noPen(S.map)
+  for (const k in m.doors) if (gone(k)) for (const i of m.doors[k][1]) e[i] = 0
+  for (let i = 0; i < e.length; i++) if (pen[i]) e[i] = pen[i] === 5 ? 0 : pen[i] - 1
+  const old = Uint8Array.from(e), kind = m.road === 'stone' ? 1 : 2, ways = []
+  const near = (x, y) => { let d = 1e9, X = 0, Y = 0; for (let j = 0, i = 0; j < h; j++) for (let q = 0; q < w; q++, i++) if (old[i]) { const l = Math.hypot(q * 8 + 4 - x, j * 8 + 4 - y); if (l < d) { d = l; X = q * 8 + 4; Y = j * 8 + 4 } } return [d - 6, X, Y] }
+  if (doors.length && S.map !== 'beach') for (const t of doors) for (const [dx, dy, vx, vy, r] of KINDS[t.k].door) {
+    const D = [t.x + dx, t.y + dy]; if (near(...D)[0] < 0) continue
+    const A = [D[0] + vx * (r + 6), D[1] + vy * (r + 6)], [l, X, Y] = near(...A), l0 = [D, A], q = box(t); if (l > 1e8) continue
+    if (l > 0) { if (vy) { if (Y < t.y && X > q[0] - r && X < q[2] + r) { const e = X < t.x ? q[0] - r - 8 : q[2] + r + 8; l0.push([e, A[1]], [e, Y]) } else l0.push([X, A[1]]) } else l0.push([A[0], Y]) } l0.push([X, Y]); ways.push(l0)
+    for (let i = 1; i < l0.length; i++) { const [a, c] = l0[i - 1], [g, f] = l0[i], u = g - a, v = f - c
+      for (let y = Math.max(0, Math.floor((Math.min(c, f) - r) / 8)); y <= Math.min(h - 1, (Math.max(c, f) + r) / 8); y++) for (let x = Math.max(0, Math.floor((Math.min(a, g) - r) / 8)); x <= Math.min(w - 1, (Math.max(a, g) + r) / 8); x++) { const o = y * w + x, px = x * 8 + 4, py = y * 8 + 4, k = Math.min(1, Math.max(0, ((px - a) * u + (py - c) * v) / (u * u + v * v || 1))); if (!e[o] && !pen[o] && Math.hypot(px - a - u * k, py - c - v * k) < r) e[o] = kind } } }
+  // flowers that grow in the ground go where a way comes
+  const chg = new Uint8Array(e.length), off = new Set(); for (let i = 0; i < e.length; i++) if (e[i] !== b[i] || pen[i] === 5) chg[i] = 1
+  m.flowers.forEach(([k, x, y], n) => { const cx = Math.floor(x / 8), cy = Math.floor((y - 3) / 8); for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const o = (cy + j) * w + cx + q; if (pen[o] === 5 || e[o] && !b[o]) { off.add(n); break } }
+    if (off.has(n)) { const s = SP[k]; for (let j = Math.floor((y - s[3] / 2) / 8); j <= (y + 4) / 8; j++) for (let q = Math.floor((x - s[2] / 4) / 8); q <= (x + s[2] / 4) / 8; q++) if (j >= 0 && q >= 0 && j < h && q < w) chg[j * w + q] = 1 } })
+  return laid = {id, pen: S.pen, e, chg, off, ways, w, h, n: (laid.n || 0) + 1, any: chg.some(v => v)}
 }
-let paved = {}
-function pave(g, ways) { // painted once for one arrangement of doors, then only laid down
-  const id = S.map + JSON.stringify(ways); if (paved.id !== id) { const all = ways.flatMap(w => w[0]), x0 = Math.floor(Math.min(...all.map(p => p[0])) - 60), y0 = Math.floor(Math.min(...all.map(p => p[1])) - 60), c = document.createElement('canvas'); c.width = 2 * (Math.max(...all.map(p => p[0])) + 60 - x0); c.height = 2 * (Math.max(...all.map(p => p[1])) + 60 - y0); const q = c.getContext('2d'); q.setTransform(2, 0, 0, 2, -2 * x0, -2 * y0); paint(q, ways); paved = {id, c, x0, y0} }
-  g.drawImage(paved.c, paved.x0, paved.y0, paved.c.width / 2, paved.c.height / 2)
+const newWays = () => ground().ways
+const wayGone = (x0, y0, x1, y1) => { const g = ground(), b = base(), n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 8) || 1; for (let i = 0; i <= n; i++) { const o = Math.floor((y0 + (y1 - y0) * i / n) / 8) * g.w + Math.floor((x0 + (x1 - x0) * i / n) / 8); if (b[o] && !g.e[o]) return true } return false }
+// how the ways look: edges and joins follow from the squares. The pictures are the game's own: its rim of grass, its slabs, its earth
+let TX = null; const PRO = new Float32Array(1025)
+{ const erf = x => { const t = 1 / (1 + .3275911 * Math.abs(x)), v = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x); return x < 0 ? -v : v }; let z = -3.2; for (let i = 0; i <= 1024; i++) { while (z < 3.2 && .5 * (1 + erf(z / Math.SQRT2)) < i / 1024) z += .004; PRO[i] = z } }
+const depth = v => PRO[Math.min(1024, Math.max(0, Math.round(v * 1024)))] * 16 // from the soft square value to the distance from the edge, in picture pixels
+const TILE = 128, BL = 5, NN = TILE / 4 + 2 + 2 * BL, KER = Array.from({length: 2 * BL + 1}, (_, i) => Math.exp(-((i - BL) ** 2) / 8)), KS = KER.reduce((a, b) => a + b)
+function soft(at, x0, y0) { // blurred to a field with a node every 4 units
+  const a = new Float32Array(NN * NN), b = new Float32Array(NN * NN); let any = false
+  for (let y = 0; y < NN; y++) for (let x = 0; x < NN; x++) { const v = at((x0 + (x - BL - 1) * 4 + 2) >> 3, (y0 + (y - BL - 1) * 4 + 2) >> 3); if (v) { a[y * NN + x] = v; any = true } }
+  if (!any) return null
+  for (let y = 0; y < NN; y++) for (let x = BL; x < NN - BL; x++) { let v = 0; for (let k = -BL; k <= BL; k++) v += a[y * NN + x + k] * KER[k + BL]; b[y * NN + x] = v / KS }
+  for (let y = BL; y < NN - BL; y++) for (let x = BL; x < NN - BL; x++) { let v = 0; for (let k = -BL; k <= BL; k++) v += b[(y + k) * NN + x] * KER[k + BL]; a[y * NN + x] = v / KS }
+  return a
 }
-function paint(g, ways) {
-  const stone = map().road === 'stone', s = SP[stone ? 'tex_stone' : 'tex_earth'], dots = []
-  for (const [l, r] of ways) for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.ceil(Math.hypot(c - a, d - b) / 4)); for (let j = 0; j <= n; j++) { const x = a + (c - a) * j / n, y = b + (d - b) * j / n; dots.push([x, y, r + 1.6 * Math.sin(x / 13 + y / 17) + 1.1 * Math.sin(x / 5 - y / 7)]) } }
-  const blob = (e, fill) => { g.fillStyle = fill; for (const [x, y, r] of dots) { g.beginPath(); g.arc(x, y, r + e, 0, 7); g.fill() } }
-  for (const [n0, col] of [[0, '#4f8726'], [1, '#86b83a']]) { g.strokeStyle = col; g.lineWidth = 1.7; g.beginPath(); for (const [x, y, r] of dots) for (let n = 0; n < 7; n++) { const a = (x * 7.3 + y * 3.1 + n * .9 + n0 * 1.7) % 6.283, c = Math.cos(a), d = Math.sin(a), R = r + 4; g.moveTo(x + c * R, y + d * R); g.lineTo(x + c * (R + 4) + (n % 3) - 1, y + d * (R + 3.5) - 2) } g.stroke() }
-  blob(5, '#7d5426'); blob(3.4, '#a4672f'); blob(1.2, stone ? '#94806a' : '#bf7f36')
-  // the ways that are there already keep their own look
-  const cutOut = e => { g.globalCompositeOperation = 'destination-out'; g.lineCap = 'round'; for (const [a, b, c, d, r] of map().roads) { g.lineWidth = 2 * (r - e); g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke() } g.globalCompositeOperation = 'source-over' }
-  cutOut(1); const c = document.createElement('canvas'); c.width = s[2]; c.height = s[3]; c.getContext('2d').drawImage(atlas, s[0], s[1], s[2], s[3], 0, 0, s[2], s[3])
-  const p = g.createPattern(c, 'repeat'); p.setTransform(new DOMMatrix([.5, 0, 0, .5, 0, 0])); blob(0, p); cutOut(9)
+const tiles = {}
+function sheet(g, tx, ty) { // one piece of new ground, 128 by 128 units
+  const m = map(), {e, chg, off, w, h} = g, x0 = tx * TILE, y0 = ty * TILE, cl = (v, n) => v < 0 ? 0 : v >= n ? n - 1 : v, E = (x, y) => e[cl(y, h) * w + cl(x, w)]
+  let any = false, id = ''; for (let y = ty * 16 - 5; y < ty * 16 + 21; y++) for (let x = tx * 16 - 5; x < tx * 16 + 21; x++) { const c = x >= 0 && y >= 0 && x < w && y < h && chg[y * w + x]; if (c && x > tx * 16 - 4 && x < tx * 16 + 20 && y > ty * 16 - 4 && y < ty * 16 + 20) any = true; id += E(x, y) * 2 + (c ? 1 : 0) }
+  if (!any) return null
+  const key = S.map + tx + ',' + ty; if (tiles[key] && tiles[key].id === id) return tiles[key].c
+  const by = (x, y, t) => { for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (t(E(x + i, y + j))) return true; return false }
+  const A = soft((x, y) => { const v = E(x, y); return v === 1 || v === 2 || v === 3 && by(x, y, q => q === 1 || q === 2) ? 1 : 0 }, x0, y0), B = soft((x, y) => { const v = E(x, y); return v === 1 || v === 3 && by(x, y, q => q === 1) ? 1 : 0 }, x0, y0), Q = soft((x, y) => E(x, y) === 3 ? 1 : 0, x0, y0)
+  const C = soft((x, y) => { for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (x + i >= 0 && y + j >= 0 && x + i < w && y + j < h && chg[(y + j) * w + x + i]) return 1; return 0 }, x0, y0), N = soft((x, y) => m.grid[cl(y, h)][cl(x, w)] === '1' || m.grid[cl(y, h)][cl(x, w)] === '2' ? 1 : 0, x0, y0)
+  const P = 2 * TILE, c = document.createElement('canvas'); c.width = c.height = P; const q = c.getContext('2d', {willReadFrequently: true}); q.drawImage(pics[S.map + '_e'], x0 * 2, y0 * 2, P, P, 0, 0, P, P)
+  const im = q.getImageData(0, 0, P, P), D = im.data, k = document.createElement('canvas'); k.width = k.height = P; const kg = k.getContext('2d'), mask = kg.createImageData(P, P), M = mask.data, grass = S.map !== 'beach'
+  let fx, fy, n0; const val = f => { const a = f[n0], b = f[n0 + 1], u = f[n0 + NN], v = f[n0 + NN + 1]; return (a * (1 - fx) + b * fx) * (1 - fy) + (u * (1 - fx) + v * fx) * fy }
+  const flatway = f => { const gx = f[n0 + 1] + f[n0 + NN + 1] - f[n0] - f[n0 + NN], gy = f[n0 + NN] + f[n0 + NN + 1] - f[n0] - f[n0 + 1]; return Math.abs(gy) >= Math.abs(gx) }
+  const T = TX.data, px = (X, Y) => (Y * TX.width + X) * 4
+  for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) {
+    const ux = (x + .5) / 8 + BL + .5, uy = (y + .5) / 8 + BL + .5, ix = Math.floor(ux), iy = Math.floor(uy); fx = ux - ix; fy = uy - iy; n0 = iy * NN + ix; const o = (y * P + x) * 4
+    const al = C ? Math.min(1, Math.max(0, val(C) * 1.5 - .1)) : 0; M[o + 3] = al * 255; if (!al || N && val(N) > .5) continue
+    const X = x0 * 2 + x, Y = y0 * 2 + y; let R = D[o], G = D[o + 1], H = D[o + 2]
+    const w1 = Math.sin(X / 34 + Y / 58) + Math.sin(X / 21 - Y / 47)
+    if (A) { const v = val(A); if (v > .02) { const d = depth(v) + w1 * .9, i = Math.round(d + 21); if (i >= 0) { const E_ = px(X % 588, 712 + Y % 388); let r = T[E_], g_ = T[E_ + 1], b = T[E_ + 2], a = 1
+      if (i < 64) { const s = (flatway(A) ? X : Y) % 708, z = px(s, i), t = Math.min(1, Math.max(0, (d - 14) / 18)); a = T[z + 3] / 255; if (!grass && d < 0) a = d > -4 ? .5 : 0; if (grass || d > 6) { r = T[z] * (1 - t) + r * t; g_ = T[z + 1] * (1 - t) + g_ * t; b = T[z + 2] * (1 - t) + b * t } }
+      R += (r - R) * a; G += (g_ - G) * a; H += (b - H) * a } } }
+    if (B) { const v = val(B); if (v > .3) { const d = depth(v) - 12 + w1 * 1.1; if (d < 0) { const z = Math.min(1, Math.max(0, 1 - Math.abs(d + 1) / 3.5)) * .42; R *= 1 - z; G *= 1 - z; H *= 1 - z } else { const S_ = X > 2000 && X < 2240 ? 212 : X < 800 ? 162 : X < 1500 ? 66 : 202, z = px(X % 840, 64 + (Y + S_) % 334), f = d < 4 ? .8 : d < 7 ? .93 : 1, a = Math.min(1, d / 2.5); R += (T[z] * f - R) * a; G += (T[z + 1] * f - G) * a; H += (T[z + 2] * f - H) * a } } }
+    if (Q) { const v = val(Q); if (v > .1) { const d = Math.round(depth(v)); if (d < 0) { if (d > -7) { const z = .22 * (1 + d / 7); R *= 1 - z; G *= 1 - z; H *= 1 - z } } else { const z = d < 34 ? px((flatway(Q) ? X : Y) % 322, 676 + d) : px((X - 1079 + 78400) % 784, 398 + (Y - 842 + 27800) % 278); R = T[z]; G = T[z + 1]; H = T[z + 2] } } }
+    D[o] = R; D[o + 1] = G; D[o + 2] = H
+  }
+  q.putImageData(im, 0, 0); q.setTransform(2, 0, 0, 2, -2 * x0, -2 * y0)
+  m.flowers.forEach(([f, x, y, r], n) => { const s = SP[f]; if (off.has(n) || x + s[2] / 2 < x0 || x - s[2] / 2 > x0 + TILE || y + 8 < y0 || y - s[3] / 2 > y0 + TILE) return; q.fillStyle = 'rgba(20,40,20,.1)'; q.beginPath(); q.ellipse(x, y - 1, s[2] * .24, 4, 0, 0, 7); q.fill(); pic(q, f, x, y, r) })
+  q.setTransform(1, 0, 0, 1, 0, 0); kg.putImageData(mask, 0, 0); q.globalCompositeOperation = 'destination-in'; q.drawImage(k, 0, 0)
+  tiles[key] = {id, c}; return c
 }
-const pieces = t => [{k: t.k, x: t.x, y: t.y, f: t.f, t, z: KINDS[t.k] && KINDS[t.k].flat ? t.y - 1e4 : t.y + ((KINDS[t.k] || {}).z || 0)}, ...((KINDS[t.k] || {}).parts || []).map(([k, x, y, z]) => ({k, x: t.x + (t.f ? -x : x), y: t.y + y, f: t.f, t, z: t.y + (z === undefined ? y : z)}))]
+function waysOver(g) { const q = ground(); if (!q.any || !TX || !pics[S.map + '_e']) return; for (let y = 0; y < map().h / TILE; y++) for (let x = 0; x < map().w / TILE; x++) { const c = sheet(q, x, y); if (c) g.drawImage(c, x * TILE, y * TILE, TILE, TILE) } }
+const pieces = t => [{k: t.k, x: t.x, y: t.y, f: t.f, t, z: KINDS[t.k] && KINDS[t.k].flat ? t.y - 1e4 + (KINDS[t.k].z || 0) : t.y + ((KINDS[t.k] || {}).z || 0)}, ...((KINDS[t.k] || {}).parts || []).map(([k, x, y, z]) => ({k, x: t.x + (t.f ? -x : x), y: t.y + y, f: t.f, t, z: t.y + (z === undefined ? y : z)}))]
 const layers = () => [...map().fixed.map(([k, x, y, f]) => ({k, x, y, f, t: null, z: y})), ...S.things.flatMap(pieces)].map((q, n) => (q.n = n, q)).sort((a, b) => a.z - b.z || a.n - b.n)
 function world(g, o) { // everything of a map; g is already moved and scaled
   g.drawImage(pics[S.map], 0, 0, map().w, map().h)
-  for (const t of S.things) { const w = KINDS[t.k].way; if (w && moved(t)) pic(g, w, ...map().patches[w], 0) }
-  const nw = newWays(); if (nw.length) pave(g, nw)
+  waysOver(g)
   const all = layers(), low = all.filter(q => q.z < -5000), high = all.filter(q => q.z >= -5000)
   for (const q of low) pic(g, q.k, q.x, q.y, q.f)
   g.globalCompositeOperation = 'multiply'; for (const t of S.things) shade(g, t); g.globalCompositeOperation = 'source-over'
@@ -182,8 +242,10 @@ function draw() {
   world(cx, S); const px = 1 / c.z
   if (S.zones || (drag && drag.t && drag.moved)) {
     cx.fillStyle = 'rgba(214,44,32,.34)'; for (const q of [...map().zones, ...S.things.filter(t => !S.all.has(t.i)).flatMap(free)]) cx.fillRect(q[0], q[1], q[2] - q[0], q[3] - q[1])
-    cx.strokeStyle = 'rgba(214,44,32,.34)'; cx.lineWidth = 18; cx.lineCap = 'butt'; for (const q of map().ways || []) { if (q[4] && gone(q[4])) continue; cx.beginPath(); cx.moveTo(q[0], q[1]); cx.lineTo(q[2], q[3]); cx.stroke() }
+    cx.strokeStyle = 'rgba(214,44,32,.34)'; cx.lineWidth = 18; cx.lineCap = 'butt'; for (const q of map().ways || []) { if (q[4] && gone(q[4]) || wayGone(...q)) continue; cx.beginPath(); cx.moveTo(q[0], q[1]); cx.lineTo(q[2], q[3]); cx.stroke() }
   }
+  if (S.tool && S.at && S.ink.shape !== 'box') { const n = S.ink.wide, [a, b] = drag && drag.ink && S.ink.shape === 'line' ? (Math.abs(S.at[0] - drag.x) >= Math.abs(S.at[1] - drag.y) ? [S.at[0], drag.y] : [drag.x, S.at[1]]) : S.at; cx.strokeStyle = '#fff'; cx.lineWidth = 2 * px; cx.strokeRect(Math.round(a / 8 - n / 2) * 8, Math.round(b / 8 - n / 2) * 8, n * 8, n * 8) }
+  if (S.hover && !drag && !S.all.has(S.hover)) { const t = S.things.find(q => q.i === S.hover); if (t) { const s = SP[t.k], x = t.x + (t.f ? -s[4] - s[2] : s[4]) / 2; cx.strokeStyle = 'rgba(255,240,150,.95)'; cx.lineWidth = 2.5 * px; cx.strokeRect(x - 2, t.y + s[5] / 2 - 2, s[2] / 2 + 4, s[3] / 2 + 4) } }
   for (const t of S.things) { const bad = problems.has(t.i), sel = S.all.has(t.i); if (!bad && !sel) continue
     const s = SP[t.k], x = t.x + (t.f ? -s[4] - s[2] : s[4]) / 2; cx.strokeStyle = bad ? '#ff2a1a' : '#fff'; cx.lineWidth = 3 * px; cx.setLineDash(bad ? [] : [7 * px, 4 * px]); cx.strokeRect(x - 3, t.y + s[5] / 2 - 3, s[2] / 2 + 6, s[3] / 2 + 6); cx.setLineDash([]) }
   if (drag && drag.box) { const [a, b, c2, d] = drag.box; cx.strokeStyle = '#fff'; cx.fillStyle = 'rgba(255,255,255,.18)'; cx.lineWidth = 2 * px; cx.setLineDash([7 * px, 4 * px]); cx.fillRect(a, b, c2 - a, d - b); cx.strokeRect(a, b, c2 - a, d - b); cx.setLineDash([]) }
@@ -209,16 +271,16 @@ function locked(x, y) {
   if (x < 0 || y < 0 || x >= map().w || y >= map().h) return ''
   if (map().fixed.some(([k, a, b, f]) => solidAt(k, x - a, y - b, f))) return 'ก้อนหิน ขอนไม้ และผลึกตรงนี้ขยับไม่ได้ เพราะเป็นทางเข้าลานลับที่เจาะไว้ในแนวป่า'
   const q = map().grid[Math.floor(y / 8)][Math.floor(x / 8)]
-  if (q === '2') return {town: 'แม่น้ำขยับไม่ได้ เพราะไหลต่อจากหน้าผาลงไปถึงชายหาด', farm: 'บ่อน้ำกับท่าน้ำขยับไม่ได้ เพราะที่ตกปลาและที่ตักน้ำผูกกับขอบบ่อ', beach: 'ทะเลกับแม่น้ำขยับไม่ได้ เพราะเป็นรูปของแผนที่'}[S.map]
+  if (q === '2') return {town: 'แม่น้ำขยับไม่ได้ เพราะไหลต่อจากหน้าผาลงไปถึงชายหาด', farm: '', beach: 'ทะเลกับแม่น้ำขยับไม่ได้ เพราะเป็นรูปของแผนที่'}[S.map]
   if (q === '1') return 'ขอบป่า หน้าผา และริมน้ำขยับไม่ได้ เพราะเป็นขอบของแผนที่ที่กันไม่ให้เดินออกไป'
-  return onRoad(x, y)[0] < 0 ? 'ลานกับถนนใหญ่ขยับไม่ได้ เพราะเป็นทางเข้าออกแผนที่ ส่วนทางเข้าบ้านจะตามบ้านไปเอง' : ''
+  return ground().e[Math.floor(y / 8) * map().w / 8 + Math.floor(x / 8)] ? 'อยากแก้ทางเดินหรือลาน กดปุ่ม “วาดทาง” ด้านบน' : ''
 }
 const near = (t, x, y, p) => { const s = SP[t.k], a = t.x + (t.f ? -s[4] - s[2] : s[4]) / 2, b = t.y + s[5] / 2; return x > a - p && x < a + s[2] / 2 + p && y > b - p && y < b + s[3] / 2 + p }
 
 // ---------- changes
-function changed(before) { S.undo.push(before); if (S.undo.length > 200) S.undo.shift(); S.redo = []; after() }
+function changed(before, pen = S.pen) { S.undo.push({t: before, p: pen}); if (S.undo.length > 200) S.undo.shift(); S.redo = []; after() }
 function after() { check(); ui(); redraw(); store() }
-function edit(fn) { const b = copy(S.things); fn(); if (!same(b, S.things)) changed(b) }
+function edit(fn) { const b = copy(S.things), p = S.pen; fn(); if (!same(b, S.things) || p !== S.pen) changed(b, p) }
 let serial = 0; const fresh = () => 'n' + Date.now().toString(36) + (serial++).toString(36)
 function add(k, x, y) { const t = {i: fresh(), k, x: Math.round(x), y: Math.round(y), f: 0}; S.things.push(t); choose(t); return t }
 // a barn takes its yard along, a pier its platform
@@ -232,13 +294,24 @@ const chosen = () => S.things.filter(t => S.all.has(t.i))
 function onRail(t) { const l = KINDS[t.k].rail; if (!l) return
   const w = first(t.i), c = Math.abs(l[0][0] - l[l.length - 1][0]) > Math.abs(l[0][1] - l[l.length - 1][1]) ? 0 : 1, v = Math.min(l[l.length - 1][c], Math.max(l[0][c], c ? t.y : t.x)), i = Math.max(1, l.findIndex(q => q[c] >= v)), a = l[i - 1], b = l[i], k = (v - a[c]) / (b[c] - a[c]), o = Math.round(a[1 - c] + (b[1 - c] - a[1 - c]) * k); if (c) { t.y = v; t.x = o } else { t.x = v; t.y = o } if (w && Math.abs(t.x - w[2]) < 3 && Math.abs(t.y - w[3]) < 3) { t.x = w[2]; t.y = w[3] } }
 const sel = () => S.things.find(t => t.i === S.sel)
-function step(from, to) { if (!from.length) return; to.push(copy(S.things)); S.things = from.pop(); S.all = new Set([...S.all].filter(i => S.things.some(t => t.i === i))); if (!sel()) S.sel = [...S.all].pop() || null; after() }
+function step(from, to) { if (!from.length) return; to.push({t: copy(S.things), p: S.pen}); const o = from.pop(); S.things = o.t; S.pen = o.p; S.all = new Set([...S.all].filter(i => S.things.some(t => t.i === i))); if (!sel()) S.sel = [...S.all].pop() || null; after() }
 
+// ---------- drawing ways: always on the squares, so that lines are straight and joins fit
+function stroke(d, x, y) {
+  const m = map(), w = m.w / 8, h = m.h / 8, p = Uint8Array.from(d.pen), n = S.ink.wide, lo = v => Math.round(v / 8 - n / 2), b = base(), g = d.ground
+  const put = (x0, y0, x1, y1, round) => { for (let j = Math.max(0, y0); j < Math.min(h, y1); j++) for (let i = Math.max(0, x0); i < Math.min(w, x1); i++) { if (round && n > 3 && (i === x0 || i === x1 - 1) && (j === y0 || j === y1 - 1)) continue; const o = j * w + i, q = m.grid[j][i]; if (q === '1' || q === '2') continue
+    p[o] = S.ink.type === 1 ? (b[o] || g[o] ? 1 : p[o] === 5 ? 5 : 0) : S.ink.type } }
+  if (S.ink.shape === 'free') { d.trail.push([x, y]); let [a, c] = d.trail[0]; for (const [u, v] of d.trail) { const k = Math.max(1, Math.ceil(Math.hypot(u - a, v - c) / 6)); for (let i = 0; i <= k; i++) { const X = lo(a + (u - a) * i / k), Y = lo(c + (v - c) * i / k); put(X, Y, X + n, Y + n, true) } a = u; c = v } }
+  else if (S.ink.shape === 'box') put(Math.round(Math.min(x, d.x) / 8), Math.round(Math.min(y, d.y) / 8), Math.max(Math.round(Math.max(x, d.x) / 8), Math.round(Math.min(x, d.x) / 8) + 1), Math.max(Math.round(Math.max(y, d.y) / 8), Math.round(Math.min(y, d.y) / 8) + 1))
+  else { const X = lo(d.x), Y = lo(d.y), flat = Math.abs(x - d.x) >= Math.abs(y - d.y), X1 = flat ? lo(x) : X, Y1 = flat ? Y : lo(y); put(Math.min(X, X1), Math.min(Y, Y1), Math.max(X, X1) + n, Math.max(Y, Y1) + n) }
+  S.pen = p.some(v => v) ? p : noPen(S.map)
+}
 const fingers = new Map(); let pinch = null
 cv.addEventListener('pointerdown', e => {
   cv.focus({preventScroll: true}); try { cv.setPointerCapture(e.pointerId) } catch {}
   fingers.set(e.pointerId, [e.clientX, e.clientY])
-  if (fingers.size === 2) { if (drag && drag.t && drag.moved) { S.things = drag.before; check(); ui() } drag = null; const [a, b] = [...fingers.values()]; pinch = {d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2}; redraw(); return }
+  if (fingers.size === 2) { if (drag && drag.t && drag.moved) { S.things = drag.before; check(); ui() } if (drag && drag.ink) S.pen = drag.pen; drag = null; const [a, b] = [...fingers.values()]; pinch = {d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2}; redraw(); return }
+  if (S.tool && e.button !== 1) { const [x, y] = at(e); drag = {ink: true, x, y, pen: S.pen, ground: ground().e, trail: [[x, y]]}; stroke(drag, x, y); redraw(); return }
   const [x, y] = at(e), touch = e.pointerType === 'touch', t = find(x, y, touch), more = S.multi || e.shiftKey, had = t && S.all.has(t.i)
   const pan = {sx: e.clientX, sy: e.clientY, cx: S.cam.x, cy: S.cam.y}
   if (t && touch && big(t) && !had && !more) drag = {...pan, tap: t} // a finger on a house still moves the view; touched once, the house can be dragged
@@ -251,6 +324,7 @@ function move(e) {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY])
   if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, r = cv.getBoundingClientRect(); S.cam.x -= (x - pinch.x) / S.cam.z; S.cam.y -= (y - pinch.y) / S.cam.z; zoom(d / pinch.d, x - r.left, y - r.top); pinch = {d, x, y}; return }
   if (!drag) return
+  if (drag.ink) { stroke(drag, ...at(e)); S.at = at(e); redraw(); return }
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return
   drag.moved = true
   if (drag.tray) { const [x, y] = at(e); drag.t.x = Math.round(Math.min(map().w, Math.max(0, x))); drag.t.y = Math.round(Math.min(map().h, Math.max(0, y + drag.dy))) }
@@ -260,10 +334,12 @@ function move(e) {
   else { S.cam.x = drag.cx - (e.clientX - drag.sx) / S.cam.z; S.cam.y = drag.cy - (e.clientY - drag.sy) / S.cam.z; clampCam() }
   redraw()
 }
-cv.addEventListener('pointermove', e => { if (drag || pinch) move(e); else if (e.pointerType === 'mouse') cv.style.cursor = atlas && find(...at(e)) ? 'move' : 'grab' })
+cv.addEventListener('pointermove', e => { if (drag || pinch) move(e); else if (e.pointerType === 'mouse') { if (S.tool) { S.at = at(e); cv.style.cursor = 'crosshair'; redraw(); return } const t = atlas && find(...at(e)), i = t ? t.i : null; cv.style.cursor = t ? 'move' : 'grab'; if (i !== S.hover) { S.hover = i; redraw() } } })
+cv.addEventListener('pointerleave', () => { if (S.hover || S.at) { S.hover = S.at = null; redraw() } })
 function up(e, stop) {
   fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null
   const d = drag; drag = null; if (!d) return
+  if (d.ink) { if (stop) S.pen = d.pen; else if (d.pen !== S.pen) changed(copy(S.things), d.pen); redraw(); return }
   if (d.t) {
     if (stop) { S.things = d.before; after() } else if (d.moved) { if (!same(d.before, S.things)) changed(d.before) }
     else if (d.had) { if (d.more) unchoose(d.t); else if (S.all.size > 1 && !KINDS[d.t.k].gang) choose(d.t); ui() }
@@ -282,7 +358,7 @@ addEventListener('keydown', e => {
   if (m && e.shiftKey && S.all.size) { e.preventDefault(); held.clear(); edit(() => { for (const t of chosen()) { t.x += m[0]; t.y += m[1]; onRail(t) } }) }
   else if (m) { e.preventDefault(); if (!held.has(e.code)) { held.add(e.code); if (!gliding) { gliding = performance.now(); requestAnimationFrame(glide) } } }
   if (e.key === 'Delete' || e.key === 'Backspace') { if (S.all.size) { e.preventDefault(); remove() } }
-  if (e.key === 'Escape') { choose(null); S.multi = false; ui(); redraw() }
+  if (e.key === 'Escape') { choose(null); S.multi = false; if (S.tool) { S.tool = false; tray() } ui(); redraw() }
 })
 // the arrows and WASD look round, evenly while they are held
 const KEYS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1]}, held = new Set(); let gliding = 0, pace = 0
@@ -323,15 +399,21 @@ function card() {
 function count() {
   const was = new Map(map().things.map(q => [q[0], q])); let mv = 0, nw = 0, n = 0
   for (const t of S.things) { const w = was.get(t.i); if (!w) nw++; else { n++; if (w[2] !== t.x || w[3] !== t.y || !!w[4] !== !!t.f) mv++ } }
-  return {mv, nw, rm: was.size - n}
+  return {mv, nw, rm: was.size - n, way: S.pen && packPen(S.pen) !== packPen(startPen(S.map, S.plan)) ? 1 : 0}
 }
 function ui() {
   for (const b of $('maps').children) b.setAttribute('aria-pressed', b.dataset.map === S.map)
-  for (const k of ['multi', 'zones', 'night', 'screen']) $(k).setAttribute('aria-pressed', S[k])
+  for (const k of ['multi', 'zones', 'night', 'screen', 'tool']) $(k).setAttribute('aria-pressed', S[k])
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length; $('plan').value = S.plan
   card(); status()
 }
+const INK = [[2, 'ทางหิน'], [3, 'ทางดิน'], [4, 'ลานหิน'], [1, 'ลบทาง'], [5, 'เก็บดอกไม้']], SHAPES = [['line', 'เส้นตรง'], ['box', 'สี่เหลี่ยม'], ['free', 'วาดอิสระ']], WIDE = [[3, 'แคบ'], [5, 'กลาง'], [7, 'กว้าง']]
 function tray() {
+  document.body.classList.toggle('inking', S.tool)
+  if (S.tool) {
+    const b = (l, k, id) => l.map(([v, t]) => { const n = el('button', {id: id + v, textContent: t}); n.setAttribute('aria-pressed', S.ink[k] === v); n.addEventListener('click', () => { S.ink[k] = v; if (k === 'type' && v === 4) S.ink.shape = 'box'; tray() }); return n })
+    $('groups').replaceChildren(...b(INK, 'type', 'ink-')); $('tray').replaceChildren(el('div', {className: 'inks'}, el('div', {className: 'row'}, ...b(SHAPES, 'shape', 'shape-')), el('div', {className: 'row'}, ...b(WIDE, 'wide', 'wide-')), el('p', {textContent: 'ลากบนแผนที่เพื่อวาด ขอบและรอยต่อเชื่อมให้เอง'}))); return
+  }
   $('groups').replaceChildren(...Object.entries(GROUPS).filter(([g]) => Object.values(KINDS).some(k => k.group === g && !k.one && !k.hide)).map(([g, name]) => { const b = el('button', {id: 'g-' + g, textContent: name}); b.setAttribute('aria-pressed', g === S.group); b.addEventListener('click', () => { S.group = g; tray() }); return b }))
   $('tray').scrollLeft = 0
   $('tray').replaceChildren(...Object.entries(KINDS).filter(([, k]) => k.group === S.group && !k.one && !k.hide).map(([k, v]) => {
@@ -356,21 +438,22 @@ function ask(title, text, buttons, area) {
   $('askb').replaceChildren(...buttons.map(([t, fn]) => { const b = el('button', {textContent: t}); b.addEventListener('click', () => { if (fn && fn(b) === 'stay') return; $('ask').hidden = true; cv.focus() }); return b })); $('ask').hidden = false; $('askb').firstChild.focus()
 }
 for (const k of ['multi', 'zones', 'night', 'screen']) $(k).addEventListener('click', () => { S[k] = !S[k]; ui(); redraw() })
+$('tool').addEventListener('click', () => { S.tool = !S.tool; S.at = null; choose(null); S.multi = false; tray(); ui(); redraw() })
 $('undo').addEventListener('click', () => step(S.undo, S.redo)); $('redo').addEventListener('click', () => step(S.redo, S.undo))
 $('in').addEventListener('click', () => zoom(1.35)); $('out').addEventListener('click', () => zoom(1 / 1.35)); $('fit').addEventListener('click', fit)
-$('reset').addEventListener('click', () => ask('คืนของทั้งหมดกลับที่เดิมไหม', 'ของในแผนที่นี้จะกลับไปอยู่ตรงที่เริ่ม กดย้อนกลับทีหลังได้', [['คืนของเดิม', () => edit(() => { S.things = start(S.map, S.plan); choose(null) })], ['ยกเลิก']]))
+$('reset').addEventListener('click', () => ask('คืนของทั้งหมดกลับที่เดิมไหม', 'ของในแผนที่นี้จะกลับไปอยู่ตรงที่เริ่ม กดย้อนกลับทีหลังได้', [['คืนของเดิม', () => edit(() => { S.things = start(S.map, S.plan); S.pen = startPen(S.map, S.plan); choose(null) })], ['ยกเลิก']]))
 $('maps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.map !== S.map) open(b.dataset.map, S.plan) })
 $('plan').addEventListener('change', e => { open(S.map, e.target.value); cv.focus() })
 $('help').addEventListener('click', () => ask('วิธีใช้', HELP, [['ตกลง']]))
-const HELP = matchMedia('(pointer:coarse)').matches ? 'เลื่อนแผนที่: ลากพื้นว่างด้วยนิ้วเดียว\nซูม: สองนิ้ว\nขยับของ: แตะค้างแล้วลาก\nขยับบ้านหรือของใหญ่: แตะหนึ่งครั้งให้มีกรอบ แล้วค่อยลาก\nขยับหลายชิ้น: กด “เลือกหลายชิ้น” แล้วแตะทีละชิ้น หรือลากกรอบคลุม จากนั้นลากชิ้นที่เลือก' : 'เลื่อนกล้อง: กดลูกศรหรือ W A S D ค้าง หรือลากพื้นว่าง\nซูม: ล้อเมาส์\nขยับของ บ้าน และร้าน: ลากได้เลย\nขยับทีละนิด: เลือกชิ้นนั้น แล้วกด Shift กับลูกศร\nเลือกหลายชิ้น: กด Shift แล้วคลิกทีละชิ้น หรือกด Shift แล้วลากกรอบคลุม\nลบ: ปุ่ม Delete   ย้อนกลับ: Ctrl Z'
+const HELP = matchMedia('(pointer:coarse)').matches ? 'เลื่อนแผนที่: ลากพื้นว่างด้วยนิ้วเดียว\nซูม: สองนิ้ว\nขยับของ: แตะค้างแล้วลาก\nขยับบ้านหรือของใหญ่: แตะหนึ่งครั้งให้มีกรอบ แล้วค่อยลาก\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากนิ้ว ใช้สองนิ้วเลื่อนแผนที่\nขยับหลายชิ้น: กด “เลือกหลายชิ้น” แล้วแตะทีละชิ้น หรือลากกรอบคลุม จากนั้นลากชิ้นที่เลือก' : 'เลื่อนกล้อง: กดลูกศรหรือ W A S D ค้าง หรือลากพื้นว่าง\nซูม: ล้อเมาส์\nขยับของ บ้าน และร้าน: ลากได้เลย\nขยับทีละนิด: เลือกชิ้นนั้น แล้วกด Shift กับลูกศร\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากบนแผนที่\nเลือกหลายชิ้น: กด Shift แล้วคลิกทีละชิ้น หรือกด Shift แล้วลากกรอบคลุม\nลบ: ปุ่ม Delete   ย้อนกลับ: Ctrl Z'
 
 // ---------- keeping: in the page's database, and in this browser until it has arrived there
 const local = { get(k) { try { return JSON.parse(localStorage.getItem('farm-' + k)) } catch { return null } }, set(k, v) { try { localStorage.setItem('farm-' + k, JSON.stringify(v)); return true } catch { return false } } }
-const plain = (m, p, things) => ({v: 2, map: m, plan: p, at: new Date().toISOString(), things: things.map(({i, k, x, y, f}) => ({i, k, x, y, f: f ? 1 : 0}))})
+const plain = (m, p, things, pen = S.pen) => ({v: 3, pen: packPen(pen), map: m, plan: p, at: new Date().toISOString(), things: things.map(({i, k, x, y, f}) => ({i, k, x, y, f: f ? 1 : 0}))})
 let queue = new Map(), busy = false, wait = 0, fails = 0
 const loaded = new Set() // only what has been read may be written: nothing stored is ever covered by a start
 function status(txt) {
-  const c = count(), n = c.mv + c.nw + c.rm, s = n ? [c.mv && `ย้าย ${c.mv}`, c.nw && `เพิ่ม ${c.nw}`, c.rm && `ลบ ${c.rm}`].filter(Boolean).join(' ') + ' · ' : ''
+  const c = count(), n = c.mv + c.nw + c.rm + c.way, s = n ? [c.way && 'แก้ทาง', c.mv && `ย้าย ${c.mv}`, c.nw && `เพิ่ม ${c.nw}`, c.rm && `ลบ ${c.rm}`].filter(Boolean).join(' ') + ' · ' : ''
   $('save').textContent = s + (txt || (fails ? 'ยังส่งไม่ได้ เก็บไว้ในเครื่องนี้' : queue.size || busy ? 'กำลังบันทึก' : dbState === 'on' ? 'บันทึกแล้ว' : dbState === 'wait' ? 'กำลังเชื่อมที่เก็บ' : 'บันทึกในเครื่องนี้แล้ว'))
 }
 function store() { const k = key(), v = plain(S.map, S.plan, S.things); local.set(k, {...v, unsent: true}); queue.set(k, v); clearTimeout(wait); wait = setTimeout(send, 700); status() }
@@ -389,16 +472,17 @@ const good = v => v && Array.isArray(v.things) && v.things.every(t => t && KINDS
 const why = (list, m, p) => { const w = new Map(start(m, p).map(t => [t.i, t])); return list.map(({i, k, x, y, f}) => { const o = w.get(i); return {i: String(i), k, x, y, f: f ? 1 : 0, ...(o && o.why && Math.hypot(o.x - x, o.y - y) < 24 ? {why: o.why} : {})} }) }
 async function open(m, p, first) {
   const fresh = m !== S.map || first; S.map = m; S.plan = PLANS.some(q => q.id === p) ? p : 'now'; choose(null); S.multi = false; held.clear(); S.undo = []; S.redo = []; local.set('last', {map: m, plan: S.plan})
-  const k = key(), mine = local.get(k); S.things = good(mine) ? why(full(mine, m), m, S.plan) : start(m, S.plan)
+  const k = key(), mine = local.get(k); S.things = good(mine) ? why(full(mine, m), m, S.plan) : start(m, S.plan); S.pen = good(mine) ? openPen(m, mine.pen) : startPen(m, S.plan); S.hover = null
   check(); ui(); if (fresh) home(); else redraw()
-  if (!pics[m]) { $('load').hidden = false; $('load').textContent = 'กำลังโหลดแผนที่'; try { pics[m] = await image(m + '.webp?v=2') } catch { $('load').textContent = 'โหลดภาพแผนที่ไม่ได้ ลองเปิดหน้านี้ใหม่'; return } if (S.map === m) { $('load').hidden = true; redraw() } } else $('load').hidden = true
+  if (!pics[m + '_e'] && m !== 'beach') image(m + '_e.webp?v=3').then(i => { pics[m + '_e'] = i; redraw() }, () => {})
+  if (!pics[m]) { $('load').hidden = false; $('load').textContent = 'กำลังโหลดแผนที่'; try { pics[m] = await image(m + '.webp?v=3'); if (m === 'beach') pics.beach_e = pics.beach } catch { $('load').textContent = 'โหลดภาพแผนที่ไม่ได้ ลองเปิดหน้านี้ใหม่'; return } if (S.map === m) { $('load').hidden = true; redraw() } } else $('load').hidden = true
   await sync(k)
 }
 async function sync(k) {
   if (loaded.has(k) || !db) return
   const v = await read(k); if (v === undefined) { fails = Math.max(1, fails); status(); setTimeout(() => sync(k), 8000); return }
   loaded.add(k); fails = 0; const mine = local.get(k)
-  if (good(v) && !(mine && mine.unsent && mine.at > v.at)) { local.set(k, v); queue.delete(k); if (k === key()) { S.things = why(full(v, S.map), S.map, S.plan); S.undo = []; S.redo = []; check(); ui(); redraw() } }
+  if (good(v) && !(mine && mine.unsent && mine.at > v.at)) { local.set(k, v); queue.delete(k); if (k === key()) { S.things = why(full(v, S.map), S.map, S.plan); S.pen = openPen(S.map, v.pen); S.undo = []; S.redo = []; check(); ui(); redraw() } }
   else if (mine && mine.unsent && good(mine)) { const {unsent, ...rest} = mine; queue.set(k, rest); send() }
   status()
 }
@@ -407,16 +491,17 @@ async function sync(k) {
 const SITE = 'https://reborny777.github.io/farm-layout/'
 const pipe = async (bytes, way) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(way)).arrayBuffer())
 async function link() {
-  const maps = {}; for (const m in F.maps) { const l = m === S.map ? S.things : (v => good(v) ? full(v, m) : start(m, S.plan))(local.get(m + '-' + S.plan)); maps[m] = l.map(t => [t.k, t.x, t.y, t.f ? 1 : 0]) }
-  const name = PLANS.find(p => p.id === S.plan).name, z = await pipe(new TextEncoder().encode(JSON.stringify({v: 2, name, on: S.map, maps})), new CompressionStream('deflate-raw'))
+  const maps = {}, pens = {}; for (const m in F.maps) { const own = local.get(m + '-' + S.plan), pn = m === S.map ? packPen(S.pen) : good(own) ? own.pen : packPen(startPen(m, S.plan)); if (pn) pens[m] = pn; const l = m === S.map ? S.things : (v => good(v) ? full(v, m) : start(m, S.plan))(local.get(m + '-' + S.plan)); maps[m] = l.map(t => [t.k, t.x, t.y, t.f ? 1 : 0]) }
+  const name = PLANS.find(p => p.id === S.plan).name, z = await pipe(new TextEncoder().encode(JSON.stringify({v: 3, name, on: S.map, maps, pens})), new CompressionStream('deflate-raw'))
   return (window.claude || location.protocol === 'file:' ? SITE : location.origin + location.pathname) + '#a1' + btoa(String.fromCharCode(...z)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 async function unpack(code) {
   const raw = Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), d = JSON.parse(new TextDecoder().decode(await pipe(raw, new DecompressionStream('deflate-raw')))), maps = {}
-  if (d.v !== 1 && d.v !== 2) throw new Error('version')
+  if (![1, 2, 3].includes(d.v)) throw new Error('version')
   for (const m in F.maps) if (Array.isArray(d.maps[m])) maps[m] = d.maps[m].filter(t => Array.isArray(t) && KINDS[t[0]] && Number.isFinite(t[1]) && Number.isFinite(t[2])).slice(0, 2000).map(t => [t[0], t[1], t[2], t[3] ? 1 : 0])
   let h = 0; for (const c of code) h = (h * 31 + c.charCodeAt(0)) | 0
-  return {v: d.v, id: 'link' + (h >>> 0).toString(36), on: F.maps[d.on] ? d.on : 'town', name: 'จากลิงก์: ' + String(d.name || '').replace(/^จากลิงก์: /, '').slice(0, 40), ...maps}
+  const pens = {}; for (const m in F.maps) if (d.pens && typeof d.pens[m] === 'string') pens[m] = d.pens[m].slice(0, 200000)
+  return {v: d.v, pens, id: 'link' + (h >>> 0).toString(36), on: F.maps[d.on] ? d.on : 'town', name: 'จากลิงก์: ' + String(d.name || '').replace(/^จากลิงก์: /, '').slice(0, 40), ...maps}
 }
 function plans() { $('plan').replaceChildren(...PLANS.map(p => el('option', {value: p.id, textContent: p.name}))); $('plan').hidden = PLANS.length < 2; $('plan').value = S.plan }
 const kept = local.get('links'); if (Array.isArray(kept)) for (const p of kept) if (p && p.id && !PLANS.some(q => q.id === p.id)) PLANS.push(p)
@@ -451,13 +536,18 @@ const image = src => new Promise((ok, no) => { const i = new Image(); i.onload =
 new ResizeObserver(size).observe($('main')); size()
 const boot = async was => {
   plans(); const last = await arrive() || (was && was.map ? was : null) || local.get('last') || {map: 'town', plan: 'now'}
-  try { atlas = await image('things.webp?v=2') } catch { $('load').textContent = 'โหลดภาพของไม่ได้ ลองเปิดหน้านี้ใหม่'; return }
+  try { atlas = await image('things.webp?v=3') } catch { $('load').textContent = 'โหลดภาพของไม่ได้ ลองเปิดหน้านี้ใหม่'; return }
   const c = document.createElement('canvas'); c.width = atlas.width; c.height = atlas.height; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(atlas, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; shapes = new Uint8Array(c.width * c.height); for (let i = 0; i < shapes.length; i++) shapes[i] = d[i * 4 + 3]
+  image('tex.webp?v=3').then(i => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(i, 0, 0); TX = g.getImageData(0, 0, c.width, c.height); redraw() }, () => {})
   glows(); tray(); const opened = open(F.maps[last.map] ? last.map : 'town', last.plan, true)
   try { db = window.claude && window.claude.use ? await window.claude.use('db') : null } catch { db = null }
   dbState = db ? 'on' : 'off'; status(); await opened; if (db) { await sync(key()); send() }
 }
+// an open page takes a newer version by itself; what was arranged is kept in the browser
+const VERSION = '3'; let asked = 0
+async function newer() { if (location.protocol !== 'https:' || window.claude || drag || Date.now() - asked < 60000) return; asked = Date.now(); try { const r = await fetch('version.txt?' + asked, {cache: 'no-store'}), v = (await r.text()).trim(); if (r.ok && /^\d+$/.test(v) && +v > +VERSION && !drag) location.replace(location.pathname + '?v=' + v) } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) newer() }); setInterval(newer, 300000)
 window.claude?.hot?.snapshot?.(() => ({map: S.map, plan: S.plan}))
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data || {})
-window.EDITOR = {S, F, open, check, wrong, reach, choose, newWays, find, held, world, problems: () => problems, shut: () => shut, count, redraw, ui, start, KINDS, link}
+window.EDITOR = {ground, packPen, openPen, stroke, S, F, open, check, wrong, reach, choose, newWays, find, held, world, problems: () => problems, shut: () => shut, count, redraw, ui, start, KINDS, link}
 }
