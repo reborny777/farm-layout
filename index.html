@@ -43,11 +43,11 @@ footer{background:var(--sand);display:grid;gap:6px;padding:8px 0 8px}
 #ask{position:absolute;inset:0;background:#2c180dcc;display:grid;place-items:center;padding:16px;z-index:5}
 #ask[hidden]{display:none}
 #ask>div{background:var(--cream);border:3px solid var(--line);border-radius:16px;padding:18px;width:min(460px,100%);max-height:100%;overflow:auto;display:grid;gap:12px}
-#ask h2{margin:0;font-size:20px;line-height:1.2}#ask p{margin:0}
+#ask h2{margin:0;font-size:20px;line-height:1.2}#ask p{margin:0;white-space:pre-line}#keys{display:none}
 #ask textarea{width:100%;height:120px;font:13px/1.4 monospace;word-break:break-all;-webkit-user-select:text;user-select:text;background:var(--sand);color:var(--ink);border:2px solid var(--line);border-radius:8px}
 #load{position:absolute;inset:0;display:grid;place-items:center;background:var(--wood);color:#fff3d6;font-size:18px}
 #load[hidden]{display:none}
-@media(min-width:900px){body{grid-template:auto minmax(0,1fr)/280px minmax(0,1fr)}header{grid-column:1/-1}footer{grid-row:2;align-content:start;overflow-y:auto;padding:12px 0}main{grid-row:2;grid-column:2}#groups,#tray{flex-wrap:wrap;overflow:visible}#tray button{width:80px}}
+@media(min-width:900px){body{grid-template:auto minmax(0,1fr)/280px minmax(0,1fr)}header{grid-column:1/-1}footer{grid-row:2;align-content:start;overflow-y:auto;padding:12px 0}main{grid-row:2;grid-column:2}#groups,#tray{flex-wrap:wrap;overflow:visible}#keys{display:block;margin:6px 12px 0;font-size:14px;line-height:1.7}#tray button{width:80px}}
 @media(max-width:899px){h1{display:none}header{padding:6px 10px;gap:6px}#plan{max-width:170px}#save{font-size:13px}#tray button{height:84px;width:84px}header button{padding:4px 9px;font-size:15px}#view button{padding:2px 9px}footer{gap:5px;padding:6px 0}}
 @media(max-height:560px) and (max-width:899px){#groups{display:none}}
 </style></head><body>
@@ -61,12 +61,12 @@ footer{background:var(--sand);display:grid;gap:6px;padding:8px 0 8px}
 </header>
 <main id="main">
 <canvas id="c" tabindex="0" aria-label="แผนที่ ลากของเพื่อย้าย ลากพื้นว่างเพื่อเลื่อนแผนที่ ปุ่มลูกศรขยับของที่เลือก"></canvas>
-<div id="view"><button id="zones" aria-pressed="false">ที่ห้ามวาง</button><button id="night" aria-pressed="false">กลางคืน</button><button id="screen" aria-pressed="false">ขนาดจอเกม</button><button id="reset">คืนของเดิม</button></div>
+<div id="view"><button id="multi" aria-pressed="false">เลือกหลายชิ้น</button><button id="zones" aria-pressed="false">ที่ห้ามวาง</button><button id="night" aria-pressed="false">กลางคืน</button><button id="screen" aria-pressed="false">ขนาดจอเกม</button><button id="reset">คืนของเดิม</button><button id="help">วิธีใช้</button></div>
 <div id="tools"><button id="undo" aria-label="ย้อนกลับ">↶</button><button id="redo" aria-label="ทำซ้ำ">↷</button><button id="in" aria-label="ขยาย">+</button><button id="out" aria-label="ย่อ">−</button><button id="fit" aria-label="ดูทั้งแผนที่">⤢</button></div>
 <div id="card" hidden></div>
 <div id="load">กำลังโหลดแผนที่</div>
 <div id="ask" hidden><div role="dialog" aria-modal="true" aria-labelledby="askt"><h2 id="askt"></h2><p id="askp"></p><textarea id="askx" readonly hidden aria-label="ข้อมูลการจัดวาง"></textarea><div class="row" id="askb"></div></div></div>
 </main>
-<footer><div id="groups" role="group" aria-label="หมวดของ"></div><div id="tray" aria-label="ของที่เพิ่มได้ แตะหรือลากไปวาง"></div></footer>
-<script src="data.js"></script><script src="plans.js"></script><script src="app.js"></script>
+<footer><div id="groups" role="group" aria-label="หมวดของ"></div><div id="tray" aria-label="ของที่เพิ่มได้ แตะหรือลากไปวาง"></div><p id="keys"><b>ลูกศร</b> หรือ <b>W A S D</b> เลื่อนกล้อง<br><b>Shift + ลูกศร</b> ขยับชิ้นที่เลือกทีละนิด<br><b>Shift + คลิก</b> เลือกหลายชิ้น</p></footer>
+<script src="data.js?v=2"></script><script src="plans.js"></script><script src="app.js"></script>
 </body></html>
