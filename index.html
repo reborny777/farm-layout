@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<link rel="icon" href="icon.png">
+<meta name="robots" content="noindex">
+<title>จัดของในหมู่บ้านและฟาร์ม</title>
+<meta name="claude:search" content="หน้าเว็บจัดฉากของเกมทำฟาร์มภาพพิกเซล ลากเสาไฟ ม้านั่ง ตู้ไปรษณีย์ และของตกแต่งไปวางบนแผนที่จริงของหมู่บ้าน ฟาร์ม และชายหาด เพิ่ม ลบ กลับด้าน ย้อนกลับ ซูม และบันทึกให้เอง A map layout editor for a pixel farm game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--wood:#6b3d22;--dark:#4a2814;--cream:#fff3d6;--sand:#f2dcae;--ink:#3b2112;--leaf:#4f8a2c;--red:#c8372d;--line:#c79a5e}
+:root[data-theme=dark]{color-scheme:dark;--wood:#4b2a17;--dark:#2c180d;--cream:#3a2417;--sand:#523422;--ink:#ffeccb;--leaf:#6da93f;--red:#e2574b;--line:#7c5535}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--wood:#4b2a17;--dark:#2c180d;--cream:#3a2417;--sand:#523422;--ink:#ffeccb;--leaf:#6da93f;--red:#e2574b;--line:#7c5535}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--dark);color:var(--ink);font:16px/1.4 Kanit,"Noto Sans Thai",Thonburi,sans-serif;overflow:hidden;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-user-select:none;user-select:none}
+button,select{font:inherit;color:var(--ink);background:var(--cream);border:2px solid var(--line);border-radius:10px;min-height:44px;min-width:44px;padding:4px 12px;cursor:pointer;touch-action:manipulation}
+button:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid #ffd34d;outline-offset:1px}
+button:disabled{color:color-mix(in srgb,var(--ink) 38%,var(--cream));cursor:default}
+button[aria-pressed=true]{background:var(--leaf);border-color:var(--leaf);color:#fff}
+header{background:var(--wood);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px}
+h1{font-size:20px;font-weight:600;line-height:1.1;margin:0 8px 0 0;color:#fff3d6}
+.row{display:flex;gap:6px;align-items:center}
+#save{color:#fff3d6;font-size:14px;margin-inline-start:auto}
+#plan{max-width:230px;padding:4px 8px}
+#done{background:var(--leaf);border-color:var(--leaf);color:#fff;font-weight:600}
+main{position:relative;overflow:hidden;background:#6f9a3e}
+canvas#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#tools{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px}
+#tools button{padding:4px;font-size:22px;line-height:1}
+#view{position:absolute;top:10px;left:10px;display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 80px)}
+#view button{font-size:14px}
+#card{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:var(--cream);border:2px solid var(--line);border-radius:14px;padding:10px 12px;width:min(560px,calc(100% - 20px));display:grid;gap:8px}
+#card[hidden]{display:none}
+#card b{font-size:17px}#card p{margin:0;font-size:15px}
+#card .bad{color:var(--red);font-weight:600}
+#card .row{flex-wrap:wrap}
+footer{background:var(--sand);display:grid;gap:6px;padding:8px 0 8px}
+#groups{display:flex;gap:6px;overflow-x:auto;padding:0 12px}
+#groups button{flex:none;font-size:15px}
+#tray{display:flex;gap:8px;overflow-x:auto;padding:0 12px 2px}
+#tray button{flex:none;width:92px;height:96px;padding:4px;display:grid;grid-template-rows:1fr auto;justify-items:center;align-items:center;font-size:13px;touch-action:pan-x;line-height:1.15}
+#tray canvas{pointer-events:none}
+#ask{position:absolute;inset:0;background:#2c180dcc;display:grid;place-items:center;padding:16px;z-index:5}
+#ask[hidden]{display:none}
+#ask>div{background:var(--cream);border:3px solid var(--line);border-radius:16px;padding:18px;width:min(460px,100%);max-height:100%;overflow:auto;display:grid;gap:12px}
+#ask h2{margin:0;font-size:20px;line-height:1.2}#ask p{margin:0}
+#ask textarea{width:100%;height:120px;font:13px/1.4 monospace;word-break:break-all;-webkit-user-select:text;user-select:text;background:var(--sand);color:var(--ink);border:2px solid var(--line);border-radius:8px}
+#load{position:absolute;inset:0;display:grid;place-items:center;background:var(--wood);color:#fff3d6;font-size:18px}
+#load[hidden]{display:none}
+@media(min-width:900px){body{grid-template:auto minmax(0,1fr)/280px minmax(0,1fr)}header{grid-column:1/-1}footer{grid-row:2;align-content:start;overflow-y:auto;padding:12px 0}main{grid-row:2;grid-column:2}#groups,#tray{flex-wrap:wrap;overflow:visible}#tray button{width:80px}}
+@media(max-width:899px){h1{display:none}header{padding:6px 10px;gap:6px}#plan{max-width:170px}#save{font-size:13px}#tray button{height:84px;width:84px}header button{padding:4px 9px;font-size:15px}#view button{padding:2px 9px}footer{gap:5px;padding:6px 0}}
+@media(max-height:560px) and (max-width:899px){#groups{display:none}}
+</style></head><body>
+<header>
+<h1>จัดของในเกม</h1>
+<div class="row" role="group" aria-label="แผนที่" id="maps"><button id="m-town" data-map="town">หมู่บ้าน</button><button id="m-farm" data-map="farm">ฟาร์ม</button><button id="m-beach" data-map="beach">ชายหาด</button></div>
+<select id="plan" aria-label="แบบเริ่มต้น"></select>
+<span id="save" role="status">กำลังเปิด</span>
+<button id="share">คัดลอกลิงก์</button>
+<button id="done">เสร็จแล้ว ใช้แบบนี้</button>
+</header>
+<main id="main">
+<canvas id="c" tabindex="0" aria-label="แผนที่ ลากของเพื่อย้าย ลากพื้นว่างเพื่อเลื่อนแผนที่ ปุ่มลูกศรขยับของที่เลือก"></canvas>
+<div id="view"><button id="zones" aria-pressed="false">ที่ห้ามวาง</button><button id="night" aria-pressed="false">กลางคืน</button><button id="screen" aria-pressed="false">ขนาดจอเกม</button><button id="reset">คืนของเดิม</button></div>
+<div id="tools"><button id="undo" aria-label="ย้อนกลับ">↶</button><button id="redo" aria-label="ทำซ้ำ">↷</button><button id="in" aria-label="ขยาย">+</button><button id="out" aria-label="ย่อ">−</button><button id="fit" aria-label="ดูทั้งแผนที่">⤢</button></div>
+<div id="card" hidden></div>
+<div id="load">กำลังโหลดแผนที่</div>
+<div id="ask" hidden><div role="dialog" aria-modal="true" aria-labelledby="askt"><h2 id="askt"></h2><p id="askp"></p><textarea id="askx" readonly hidden aria-label="ข้อมูลการจัดวาง"></textarea><div class="row" id="askb"></div></div></div>
+</main>
+<footer><div id="groups" role="group" aria-label="หมวดของ"></div><div id="tray" aria-label="ของที่เพิ่มได้ แตะหรือลากไปวาง"></div></footer>
+<script src="data.js"></script><script src="plans.js"></script><script src="app.js"></script>
+</body></html>
