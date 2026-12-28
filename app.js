@@ -5,7 +5,7 @@ const GROUPS = {light:'ไฟ', seat:'ที่นั่ง', plant:'ดอก�
 const NEED = {board:1, v_news:1, mailbox:1, crate:1, bench:1, pk_bench:1, sign_build:1, sign_barn:1} // people walk up to these: the ground before them stays free
 const BUTTON = {board:1, v_news:1, v_tosell:1, mailbox:1, crate:1, sign_build:1, sign_barn:1, v_tobeach:1, v_tobarn:1, v_totown:1, b_sign:1}
 const cv = $('c'), cx = cv.getContext('2d'), pics = {}
-const S = {map:'town', plan:'now', things:[], undo:[], redo:[], pen:null, tool:false, ink:{type:2, wide:5, shape:'line'}, hover:null, sel:null, all:new Set(), multi:false, tip:'', zones:false, night:false, screen:false, group:'light', cam:{x:700, y:600, z:1}}
+const S = {map:'town', plan:'now', things:[], undo:[], redo:[], pen:null, tool:false, ink:{type:2, wide:5, shape:'line'}, hover:null, snap:true, guides:[], sel:null, all:new Set(), multi:false, tip:'', zones:false, night:false, screen:false, group:'light', cam:{x:700, y:600, z:1}}
 let W = 0, H = 0, dpr = 1, drag = null, dirty = true, shapes, atlas, problems = new Map(), shut = [], db = null, dbState = 'wait'
 const map = () => F.maps[S.map], key = () => S.map + '-' + S.plan
 
@@ -160,7 +160,7 @@ function ground() {
       for (let y = Math.max(0, Math.floor((Math.min(c, f) - r) / 8)); y <= Math.min(h - 1, (Math.max(c, f) + r) / 8); y++) for (let x = Math.max(0, Math.floor((Math.min(a, g) - r) / 8)); x <= Math.min(w - 1, (Math.max(a, g) + r) / 8); x++) { const o = y * w + x, px = x * 8 + 4, py = y * 8 + 4, k = Math.min(1, Math.max(0, ((px - a) * u + (py - c) * v) / (u * u + v * v || 1))); if (!e[o] && !pen[o] && Math.hypot(px - a - u * k, py - c - v * k) < r) e[o] = kind } } }
   // flowers that grow in the ground go where a way comes
   const chg = new Uint8Array(e.length), off = new Set(); for (let i = 0; i < e.length; i++) if (e[i] !== b[i] || pen[i] === 5) chg[i] = 1
-  m.flowers.forEach(([k, x, y], n) => { const cx = Math.floor(x / 8), cy = Math.floor((y - 3) / 8); for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const o = (cy + j) * w + cx + q; if (pen[o] === 5 || e[o] && !b[o]) { off.add(n); break } }
+  m.flowers.forEach(([k, x, y], n) => { const cx = Math.floor(x / 8), cy = Math.floor((y - 3) / 8); for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const o = (cy + j) * w + cx + q; if (pen[o] === 5 || e[o] && (!b[o] || !j && !q && pen[o] > 1)) { off.add(n); break } }
     if (off.has(n)) { const s = SP[k]; for (let j = Math.floor((y - s[3] / 2) / 8); j <= (y + 4) / 8; j++) for (let q = Math.floor((x - s[2] / 4) / 8); q <= (x + s[2] / 4) / 8; q++) if (j >= 0 && q >= 0 && j < h && q < w) chg[j * w + q] = 1 } })
   return laid = {id, pen: S.pen, e, chg, off, ways, w, h, n: (laid.n || 0) + 1, any: chg.some(v => v)}
 }
@@ -248,6 +248,7 @@ function draw() {
   if (S.hover && !drag && !S.all.has(S.hover)) { const t = S.things.find(q => q.i === S.hover); if (t) { const s = SP[t.k], x = t.x + (t.f ? -s[4] - s[2] : s[4]) / 2; cx.strokeStyle = 'rgba(255,240,150,.95)'; cx.lineWidth = 2.5 * px; cx.strokeRect(x - 2, t.y + s[5] / 2 - 2, s[2] / 2 + 4, s[3] / 2 + 4) } }
   for (const t of S.things) { const bad = problems.has(t.i), sel = S.all.has(t.i); if (!bad && !sel) continue
     const s = SP[t.k], x = t.x + (t.f ? -s[4] - s[2] : s[4]) / 2; cx.strokeStyle = bad ? '#ff2a1a' : '#fff'; cx.lineWidth = 3 * px; cx.setLineDash(bad ? [] : [7 * px, 4 * px]); cx.strokeRect(x - 3, t.y + s[5] / 2 - 3, s[2] / 2 + 6, s[3] / 2 + 6); cx.setLineDash([]) }
+  if (S.guides.length) { cx.lineCap = 'round'; for (const [a, b, c2, d, eq] of S.guides) for (const [col, wd] of [['rgba(60,20,0,.55)', 5], ['#ffe14d', 2.5]]) { cx.strokeStyle = col; cx.lineWidth = wd * px; cx.beginPath(); cx.moveTo(a, b); cx.lineTo(c2, d); if (eq) for (const [u, v] of [[a, b], [c2, d]]) { const k = 7 * px; if (b === d) { cx.moveTo(u, v - k); cx.lineTo(u, v + k) } else { cx.moveTo(u - k, v); cx.lineTo(u + k, v) } } cx.stroke() } cx.lineCap = 'butt' }
   if (drag && drag.box) { const [a, b, c2, d] = drag.box; cx.strokeStyle = '#fff'; cx.fillStyle = 'rgba(255,255,255,.18)'; cx.lineWidth = 2 * px; cx.setLineDash([7 * px, 4 * px]); cx.fillRect(a, b, c2 - a, d - b); cx.strokeRect(a, b, c2 - a, d - b); cx.setLineDash([]) }
   if (S.screen) { const w = W < 700 ? 960 : 1143, h = W < 700 ? 540 : 603; cx.strokeStyle = '#ffe14d'; cx.lineWidth = 3 * px; cx.strokeRect(c.x - w / 2, c.y - h / 2, w, h) }
 }
@@ -319,7 +320,35 @@ cv.addEventListener('pointerdown', e => {
   else drag = more ? {sx: e.clientX, sy: e.clientY, x, y, mark: true} : pan
   redraw()
 })
-function carry(dx, dy) { for (const t of chosen()) { const o = drag.before.find(q => q.i === t.i); if (!o) continue; t.x = Math.round(Math.min(map().w, Math.max(0, o.x + dx))); t.y = Math.round(Math.min(map().h, Math.max(0, o.y + dy))); onRail(t) } }
+// ---------- order: squares of 8, a shared line, equal distances, the middle of a way
+// where the eye measures a thing: a house at its door, all else at its middle
+const axis = t => { const d = KINDS[t.k].door; return t.x + (d && KINDS[t.k].group === 'big' && d.length === 1 ? (t.f ? -d[0][0] : d[0][0]) : 0) }
+const rowed = t => !KINDS[t.k].rail && !/^(fence_|vil_)/.test(t.k)
+function snapped(t, x, y) { // the place next to (x, y) that is in order, and the lines that show why
+  const lead = {...t, x, y}, off = axis(lead) - x, near = 7 / S.cam.z, l = [], w = map().w / 8, e = ground().e
+  const others = S.things.filter(q => q !== t && !S.all.has(q.i) && rowed(q) && Math.abs(q.x - x) < 520 && Math.abs(q.y - y) < 420)
+  const best = (v, list) => { let b = null, d = Math.min(12, near) + .01; for (const q of list) { const u = Math.abs(q.v - v) + q.c; if (u < d) { d = u; b = q } } return b }
+  // the same row or the same column; centre lines of houses count as well as their doors
+  const xs = [], ys = []
+  for (const q of others) { const far = c => Math.abs(c) / 300; for (const [a, o] of off ? [[axis(q), off], [q.x, 0]] : [[axis(q), 0], ...(axis(q) === q.x ? [] : [[q.x, 0]])]) xs.push({v: a - o, c: far(q.y - y), g: Y => [[a, q.y, a, Y]]}); ys.push({v: q.y, c: far(q.x - x), g: X => [[q.x, q.y, X, q.y]]}) }
+  // as far from its neighbour as that one is from the next, or halfway between two
+  const even = (row, c, o) => { const s = row.sort((a, b) => a[c] - b[c]), v = c === 'x' ? x : y, out = c === 'x' ? xs : ys, lo = s.filter(q => q[c] < v - 8), hi = s.filter(q => q[c] > v + 8), put = (at, a, b) => out.push({v: at, c: .2, g: Z => c === 'x' ? [a, b].map(q => [q[0], Z, q[1], Z, 1]) : [a, b].map(q => [Z, q[0], Z, q[1], 1])})
+    const a = lo.at(-1), a2 = lo.at(-2), b = hi[0], b2 = hi[1]
+    if (a && a2 && a[c] - a2[c] > 15) { const d = a[c] - a2[c]; put(a[c] + d, [a2[c], a[c]], [a[c], a[c] + d]) }
+    if (b && b2 && b2[c] - b[c] > 15) { const d = b2[c] - b[c]; put(b[c] - d, [b[c] - d, b[c]], [b[c], b2[c]]) }
+    if (a && b && (b[c] - a[c]) > 40) { const m = Math.round((a[c] + b[c]) / 2); put(m, [a[c], m], [m, b[c]]) } }
+  const kin = q => q.k === t.k || big(q) && big(t) || KINDS[q.k].group === KINDS[t.k].group
+  // the middle of a way that runs up and down below or above the thing
+  for (const dy of [12, 28, -40]) { const j = Math.floor((y + dy) / 8), i = Math.floor((x + off) / 8); if (j < 0 || j >= map().h / 8 || !e[j * w + i]) continue; let a = i, b = i; while (a > 0 && e[j * w + a - 1]) a--; while (b < w - 1 && e[j * w + b + 1]) b++; if (b - a < 14) { const m = (a + b + 1) * 4; xs.push({v: m - off, c: 0, g: Y => [[m, Y - 60, m, Y + 90]]}) } }
+  even(others.filter(q => kin(q) && Math.abs(q.y - y) < 14), 'x'); even(others.filter(q => kin(q) && Math.abs(q.x - x) < 14), 'y')
+  const X = best(x, xs), Y = best(y, ys), nx = X ? X.v : Math.round(x / 8) * 8, ny = Y ? Y.v : Math.round(y / 8) * 8
+  if (X) l.push(...X.g(ny)); if (Y) l.push(...Y.g(nx + (Y.g(0)[0].length > 4 ? off : 0))); return [nx, ny, l]
+}
+function carry(dx, dy) {
+  S.guides = []; const o = S.snap && drag.t && rowed(drag.t) && !KINDS[drag.t.k].wet && drag.before.find(q => q.i === drag.t.i)
+  if (o) { const [x, y, l] = snapped(drag.t, o.x + dx, o.y + dy); dx = x - o.x; dy = y - o.y; S.guides = l }
+  else if (S.snap && drag.t) { dx = Math.round(dx / 8) * 8; dy = Math.round(dy / 8) * 8 }
+ for (const t of chosen()) { const o = drag.before.find(q => q.i === t.i); if (!o) continue; t.x = Math.round(Math.min(map().w, Math.max(0, o.x + dx))); t.y = Math.round(Math.min(map().h, Math.max(0, o.y + dy))); onRail(t) } }
 function move(e) {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY])
   if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2, r = cv.getBoundingClientRect(); S.cam.x -= (x - pinch.x) / S.cam.z; S.cam.y -= (y - pinch.y) / S.cam.z; zoom(d / pinch.d, x - r.left, y - r.top); pinch = {d, x, y}; return }
@@ -327,7 +356,7 @@ function move(e) {
   if (drag.ink) { stroke(drag, ...at(e)); S.at = at(e); redraw(); return }
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return
   drag.moved = true
-  if (drag.tray) { const [x, y] = at(e); drag.t.x = Math.round(Math.min(map().w, Math.max(0, x))); drag.t.y = Math.round(Math.min(map().h, Math.max(0, y + drag.dy))) }
+  if (drag.tray) { const [x, y] = at(e); drag.t.x = Math.round(Math.min(map().w, Math.max(0, x))); drag.t.y = Math.round(Math.min(map().h, Math.max(0, y + drag.dy))); S.guides = []; if (S.snap) { const [a, b, l] = snapped(drag.t, drag.t.x, drag.t.y); drag.t.x = a; drag.t.y = b; S.guides = l } }
   else if (drag.t) { const [x, y] = at(e); carry(x - drag.x, y - drag.y) }
   if (drag.t) { drag.g = drag.g || cells(S.all); for (const t of chosen()) { const w = wrong(t, drag.g); problems.delete(t.i); if (w) problems.set(t.i, w) } card() }
   else if (drag.mark) { const [x, y] = at(e); drag.box = [Math.min(x, drag.x), Math.min(y, drag.y), Math.max(x, drag.x), Math.max(y, drag.y)] }
@@ -338,7 +367,7 @@ cv.addEventListener('pointermove', e => { if (drag || pinch) move(e); else if (e
 cv.addEventListener('pointerleave', () => { if (S.hover || S.at) { S.hover = S.at = null; redraw() } })
 function up(e, stop) {
   fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null
-  const d = drag; drag = null; if (!d) return
+  const d = drag; drag = null; S.guides = []; if (!d) return
   if (d.ink) { if (stop) S.pen = d.pen; else if (d.pen !== S.pen) changed(copy(S.things), d.pen); redraw(); return }
   if (d.t) {
     if (stop) { S.things = d.before; after() } else if (d.moved) { if (!same(d.before, S.things)) changed(d.before) }
@@ -369,6 +398,15 @@ function glide(now) {
   S.cam.x += x / l * v; S.cam.y += y / l * v; clampCam(); redraw(); requestAnimationFrame(glide)
 }
 addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear()); document.addEventListener('visibilitychange', () => held.clear())
+// several things at once: what goes together (barn and yard, pond and pier) moves as one
+function sets() { const l = chosen(), out = [], used = new Set(); for (const t of l) { const g = KINDS[t.k].gang; if (g && !used.has(t.i)) { const all = l.filter(q => q === t || g.includes(q.k) && !used.has(q.i)); all.forEach(q => used.add(q.i)); out.push({t, all}) } } for (const t of l) if (!used.has(t.i)) out.push({t, all: [t]}); return out }
+const shift = (s, dx, dy) => { for (const t of s.all) { t.x += Math.round(dx); t.y += Math.round(dy); onRail(t) } }
+function line(c) { edit(() => { const l = sets(), v = l.map(s => c === 'x' ? axis(s.t) : s.t[c]).sort((a, b) => a - b), m = v[Math.floor(v.length / 2)]; for (const s of l) shift(s, c === 'x' ? m - axis(s.t) : 0, c === 'y' ? m - s.t.y : 0) }) }
+function spread() { edit(() => { // the gaps between the pictures become equal; first and last stay
+  const l = sets(), wide = c => Math.max(...l.map(s => s.t[c])) - Math.min(...l.map(s => s.t[c])), c = wide('x') >= wide('y') ? 'x' : 'y'
+  const span = s => c === 'y' ? [s.t.y, s.t.y] : (([a, w]) => s.t.f ? [s.t.x - a - w, s.t.x - a] : [s.t.x + a, s.t.x + a + w])([SP[s.t.k][4] / 2, SP[s.t.k][2] / 2]), alike = l.every(s => Math.abs(SP[s.t.k][2] - SP[l[0].t.k][2]) < 14)
+  const q = l.map(s => ({s, r: alike ? [s.t[c], s.t[c]] : span(s)})).sort((a, b) => a.r[0] + a.r[1] - b.r[0] - b.r[1]), gap = (q.at(-1).r[0] - q[0].r[1] - q.slice(1, -1).reduce((a, b) => a + b.r[1] - b.r[0], 0)) / (q.length - 1); let at = q[0].r[1]
+  for (const {s, r} of q.slice(1, -1)) { const d = at + gap - r[0]; shift(s, c === 'x' ? d : 0, c === 'y' ? d : 0); at += gap + r[1] - r[0] } }) }
 function remove() { if (chosen().some(t => !KINDS[t.k].one)) edit(() => { S.things = S.things.filter(t => !S.all.has(t.i) || KINDS[t.k].one); choose(null) }) }
 function twin() { edit(() => { const l = chosen().filter(t => !KINDS[t.k].one), d = l.length > 1 ? 40 : Math.max(40, (KINDS[l[0].k].boxes ? 26 : KINDS[l[0].k].solid[0]) + 12); choose(null); for (const t of l) { const n = {...t, i: fresh(), x: t.x + d}; delete n.why; S.things.push(n); choose(n, true) } }) }
 
@@ -384,7 +422,7 @@ function card() {
     const l = chosen(), g = l.find(q => KINDS[q.k].gang), n = l.filter(q => problems.has(q.i)), can = l.some(q => !KINDS[q.k].one)
     c.append(el('p', {}, el('b', {textContent: (g ? KINDS[g.k].name + 'และของที่ไปด้วยกัน ' : 'เลือกไว้ ') + l.length + ' ชิ้น'})))
     if (n.length) c.append(el('p', {className: 'bad', textContent: `วางตรงนี้ไม่ได้ ${n.length} ชิ้น: ` + problems.get(n[0].i)})); else c.append(el('p', {textContent: 'ลากชิ้นไหนก็ได้ ทั้งหมดจะขยับไปพร้อมกัน'}))
-    c.append(el('div', {className: 'row'}, b('twin', 'เพิ่มอีกชุด', twin, !can), b('del', 'ลบ', remove, !can), close)); return
+    c.append(el('div', {className: 'row'}, b('row', 'เรียงแถวนอน', () => line('y'), sets().length < 2), b('col', 'เรียงแถวตั้ง', () => line('x'), sets().length < 2), b('even', 'เว้นระยะเท่ากัน', spread, sets().length < 3), b('twin', 'เพิ่มอีกชุด', twin, !can), b('del', 'ลบ', remove, !can), close)); return
   }
   const bad = problems.get(t.i), k = KINDS[t.k]
   c.append(el('p', {}, el('b', {textContent: k.name})))
@@ -403,7 +441,7 @@ function count() {
 }
 function ui() {
   for (const b of $('maps').children) b.setAttribute('aria-pressed', b.dataset.map === S.map)
-  for (const k of ['multi', 'zones', 'night', 'screen', 'tool']) $(k).setAttribute('aria-pressed', S[k])
+  for (const k of ['multi', 'snap', 'zones', 'night', 'screen', 'tool']) $(k).setAttribute('aria-pressed', S[k])
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length; $('plan').value = S.plan
   card(); status()
 }
@@ -437,7 +475,7 @@ function ask(title, text, buttons, area) {
   $('askt').textContent = title; $('askp').textContent = text; $('askx').hidden = !area; $('askx').value = area || ''
   $('askb').replaceChildren(...buttons.map(([t, fn]) => { const b = el('button', {textContent: t}); b.addEventListener('click', () => { if (fn && fn(b) === 'stay') return; $('ask').hidden = true; cv.focus() }); return b })); $('ask').hidden = false; $('askb').firstChild.focus()
 }
-for (const k of ['multi', 'zones', 'night', 'screen']) $(k).addEventListener('click', () => { S[k] = !S[k]; ui(); redraw() })
+for (const k of ['multi', 'snap', 'zones', 'night', 'screen']) $(k).addEventListener('click', () => { S[k] = !S[k]; ui(); redraw() })
 $('tool').addEventListener('click', () => { S.tool = !S.tool; S.at = null; choose(null); S.multi = false; tray(); ui(); redraw() })
 $('undo').addEventListener('click', () => step(S.undo, S.redo)); $('redo').addEventListener('click', () => step(S.redo, S.undo))
 $('in').addEventListener('click', () => zoom(1.35)); $('out').addEventListener('click', () => zoom(1 / 1.35)); $('fit').addEventListener('click', fit)
@@ -445,7 +483,7 @@ $('reset').addEventListener('click', () => ask('คืนของทั้ง�
 $('maps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.map !== S.map) open(b.dataset.map, S.plan) })
 $('plan').addEventListener('change', e => { open(S.map, e.target.value); cv.focus() })
 $('help').addEventListener('click', () => ask('วิธีใช้', HELP, [['ตกลง']]))
-const HELP = matchMedia('(pointer:coarse)').matches ? 'เลื่อนแผนที่: ลากพื้นว่างด้วยนิ้วเดียว\nซูม: สองนิ้ว\nขยับของ: แตะค้างแล้วลาก\nขยับบ้านหรือของใหญ่: แตะหนึ่งครั้งให้มีกรอบ แล้วค่อยลาก\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากนิ้ว ใช้สองนิ้วเลื่อนแผนที่\nขยับหลายชิ้น: กด “เลือกหลายชิ้น” แล้วแตะทีละชิ้น หรือลากกรอบคลุม จากนั้นลากชิ้นที่เลือก' : 'เลื่อนกล้อง: กดลูกศรหรือ W A S D ค้าง หรือลากพื้นว่าง\nซูม: ล้อเมาส์\nขยับของ บ้าน และร้าน: ลากได้เลย\nขยับทีละนิด: เลือกชิ้นนั้น แล้วกด Shift กับลูกศร\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากบนแผนที่\nเลือกหลายชิ้น: กด Shift แล้วคลิกทีละชิ้น หรือกด Shift แล้วลากกรอบคลุม\nลบ: ปุ่ม Delete   ย้อนกลับ: Ctrl Z'
+const HELP = matchMedia('(pointer:coarse)').matches ? 'เลื่อนแผนที่: ลากพื้นว่างด้วยนิ้วเดียว\nซูม: สองนิ้ว\nขยับของ: แตะค้างแล้วลาก\nขยับบ้านหรือของใหญ่: แตะหนึ่งครั้งให้มีกรอบ แล้วค่อยลาก\nจัดให้ตรง: ตอนลากจะมีเส้นเหลืองขึ้นเมื่อตรงแนวหรือห่างเท่ากัน ปิดได้ที่ “ช่วยจัดแนว”\nเรียงหลายชิ้น: เลือกตั้งแต่สองชิ้น แล้วกดเรียงแถว หรือเว้นระยะเท่ากัน\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากนิ้ว ใช้สองนิ้วเลื่อนแผนที่\nขยับหลายชิ้น: กด “เลือกหลายชิ้น” แล้วแตะทีละชิ้น หรือลากกรอบคลุม จากนั้นลากชิ้นที่เลือก' : 'เลื่อนกล้อง: กดลูกศรหรือ W A S D ค้าง หรือลากพื้นว่าง\nซูม: ล้อเมาส์\nขยับของ บ้าน และร้าน: ลากได้เลย\nขยับทีละนิด: เลือกชิ้นนั้น แล้วกด Shift กับลูกศร\nจัดให้ตรง: ตอนลากจะมีเส้นเหลืองขึ้นเมื่อตรงแนวหรือห่างเท่ากัน ปิดได้ที่ “ช่วยจัดแนว”\nเรียงหลายชิ้น: เลือกตั้งแต่สองชิ้น แล้วกดเรียงแถว หรือเว้นระยะเท่ากัน\nวาดหรือลบทาง: กด “วาดทาง” แล้วลากบนแผนที่\nเลือกหลายชิ้น: กด Shift แล้วคลิกทีละชิ้น หรือกด Shift แล้วลากกรอบคลุม\nลบ: ปุ่ม Delete   ย้อนกลับ: Ctrl Z'
 
 // ---------- keeping: in the page's database, and in this browser until it has arrived there
 const local = { get(k) { try { return JSON.parse(localStorage.getItem('farm-' + k)) } catch { return null } }, set(k, v) { try { localStorage.setItem('farm-' + k, JSON.stringify(v)); return true } catch { return false } } }
@@ -474,8 +512,8 @@ async function open(m, p, first) {
   const fresh = m !== S.map || first; S.map = m; S.plan = PLANS.some(q => q.id === p) ? p : 'now'; choose(null); S.multi = false; held.clear(); S.undo = []; S.redo = []; local.set('last', {map: m, plan: S.plan})
   const k = key(), mine = local.get(k); S.things = good(mine) ? why(full(mine, m), m, S.plan) : start(m, S.plan); S.pen = good(mine) ? openPen(m, mine.pen) : startPen(m, S.plan); S.hover = null
   check(); ui(); if (fresh) home(); else redraw()
-  if (!pics[m + '_e'] && m !== 'beach') image(m + '_e.webp?v=3').then(i => { pics[m + '_e'] = i; redraw() }, () => {})
-  if (!pics[m]) { $('load').hidden = false; $('load').textContent = 'กำลังโหลดแผนที่'; try { pics[m] = await image(m + '.webp?v=3'); if (m === 'beach') pics.beach_e = pics.beach } catch { $('load').textContent = 'โหลดภาพแผนที่ไม่ได้ ลองเปิดหน้านี้ใหม่'; return } if (S.map === m) { $('load').hidden = true; redraw() } } else $('load').hidden = true
+  if (!pics[m + '_e'] && m !== 'beach') image(m + '_e.webp?v=4').then(i => { pics[m + '_e'] = i; redraw() }, () => {})
+  if (!pics[m]) { $('load').hidden = false; $('load').textContent = 'กำลังโหลดแผนที่'; try { pics[m] = await image(m + '.webp?v=4'); if (m === 'beach') pics.beach_e = pics.beach } catch { $('load').textContent = 'โหลดภาพแผนที่ไม่ได้ ลองเปิดหน้านี้ใหม่'; return } if (S.map === m) { $('load').hidden = true; redraw() } } else $('load').hidden = true
   await sync(k)
 }
 async function sync(k) {
@@ -536,15 +574,15 @@ const image = src => new Promise((ok, no) => { const i = new Image(); i.onload =
 new ResizeObserver(size).observe($('main')); size()
 const boot = async was => {
   plans(); const last = await arrive() || (was && was.map ? was : null) || local.get('last') || {map: 'town', plan: 'now'}
-  try { atlas = await image('things.webp?v=3') } catch { $('load').textContent = 'โหลดภาพของไม่ได้ ลองเปิดหน้านี้ใหม่'; return }
+  try { atlas = await image('things.webp?v=4') } catch { $('load').textContent = 'โหลดภาพของไม่ได้ ลองเปิดหน้านี้ใหม่'; return }
   const c = document.createElement('canvas'); c.width = atlas.width; c.height = atlas.height; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(atlas, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; shapes = new Uint8Array(c.width * c.height); for (let i = 0; i < shapes.length; i++) shapes[i] = d[i * 4 + 3]
-  image('tex.webp?v=3').then(i => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(i, 0, 0); TX = g.getImageData(0, 0, c.width, c.height); redraw() }, () => {})
+  image('tex.webp?v=4').then(i => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(i, 0, 0); TX = g.getImageData(0, 0, c.width, c.height); redraw() }, () => {})
   glows(); tray(); const opened = open(F.maps[last.map] ? last.map : 'town', last.plan, true)
   try { db = window.claude && window.claude.use ? await window.claude.use('db') : null } catch { db = null }
   dbState = db ? 'on' : 'off'; status(); await opened; if (db) { await sync(key()); send() }
 }
 // an open page takes a newer version by itself; what was arranged is kept in the browser
-const VERSION = '3'; let asked = 0
+const VERSION = '4'; let asked = 0
 async function newer() { if (location.protocol !== 'https:' || window.claude || drag || Date.now() - asked < 60000) return; asked = Date.now(); try { const r = await fetch('version.txt?' + asked, {cache: 'no-store'}), v = (await r.text()).trim(); if (r.ok && /^\d+$/.test(v) && +v > +VERSION && !drag) location.replace(location.pathname + '?v=' + v) } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) newer() }); setInterval(newer, 300000)
 window.claude?.hot?.snapshot?.(() => ({map: S.map, plan: S.plan}))
